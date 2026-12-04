@@ -89,7 +89,9 @@ def cemaden(d):
 # ------------------------------------------------------------------ Alerta Rio
 @source('Alerta Rio')
 def alertario(d):
-    r = get('https://websempre.rio.rj.gov.br/json/chuvas'); dump('alertario.txt', f'{r.status_code} {r.headers}\n' + r.text[:5000]); j = r.json()
+    r = get('https://websempre.rio.rj.gov.br/json/chuvas')
+    if 'Request Rejected' in r.text: raise RuntimeError('o site do Alerta Rio recusa acesso a partir do servidor do GitHub (fora do Brasil)')
+    j = r.json()
     rows = []
     for i, o in enumerate(j['objects']):
         dd = o.get('data') or {}
@@ -247,7 +249,8 @@ def sirenes(d):
     ics = re.findall(r'imagens/(\w+?)\.png', html)
     c15 = re.findall(r'Chuva\(15 Min\)[^0-9]*([\d.]+)', html); c1 = re.findall(r'Chuva\(1 Hora\)[^0-9]*([\d.]+)', html)
     dts = re.findall(r'Data Atualiza\w+:?\s*(?:<[^>]+>\s*)*(\d\d/\d\d)/\d{4} (\d\d:\d\d)', html)
-    dump('sirenes.html', html)
+    k = html.find('function adicionarMakers(')
+    dump('sirenes.html', html[k:k+6000] if k >= 0 else html[-20000:])
     log('sirenes: pos', len(pos), 'icones', len(ics), 'c15', len(c15), 'datas', len(dts))
     if len(pos) < 50 or not (len(pos) == len(ics) == len(c15) == len(c1)):
         raise RuntimeError('formato da página das sirenes não reconhecido')
@@ -266,19 +269,25 @@ def sirenes(d):
 # ------------------------------------------------------------------ CEMADEN-RJ (experimental)
 @source('risco CEMADEN-RJ')
 def cemadenrj(d):
-    # O painel da Defesa Civil desenha o mapa no navegador. Aqui tentamos achar a API que ele usa.
-    base = 'https://painelcemadenrj.defesacivil.rj.gov.br'
-    html = get(base + '/monitoramento/v2/mapa/', timeout=30).text
-    dump('cemadenrj.html', html)
-    srcs = re.findall(r'<script[^>]+src="([^"]+)"', html)
-    found = []
-    for s in srcs:
-        if s.startswith('http') and base not in s: continue
-        try: js = get(s if s.startswith('http') else base + ('' if s.startswith('/') else '/monitoramento/v2/mapa/') + s, timeout=30).text
-        except Exception: continue
-        found += re.findall(r'["\'`](/[\w/\-\.]*(?:api|json|risco|nivel|alerta)[\w/\-\.?=&]*)["\'`]', js, re.I)
-    log('CEMADEN-RJ candidatos:', sorted(set(found))[:40])
-    raise RuntimeError('leitura automática ainda não implementada; mantido o último dado')
+    # O painel da Defesa Civil entrega os dois mapas (hidrológico e deslizamento) como SVG com a cor de cada município.
+    html = get('https://painelcemadenrj.defesacivil.rj.gov.br/monitoramento/v2/mapa/', timeout=40).text
+    COR = {'dc3545': 'A', 'fd7e14': 'M', 'ffe510': 'B', 'ffff19': 'B', 'ffc107': 'M', '6f42c1': 'MA', '28a745': 'MB', '198754': 'MB'}
+    regs = re.findall(r'<g id="([^"]+)">\s*<title>([^<]*)</title>.*?fill:\s*#([0-9a-fA-F]{6})', html, re.S)
+    ts = re.findall(r'(\d\d/\d\d/\d{4}) às (\d\d:\d\d)', html)
+    hid, geo, unk = {}, {}, set()
+    for gid, title, cor in regs:
+        k = slug(title or gid); v = COR.get(cor.lower())
+        if v is None: unk.add(cor.lower()); continue
+        (geo if k in hid else hid)[k] = v
+    log('CEMADEN-RJ: regiões', len(regs), 'hid', len(hid), 'geo', len(geo), 'cores desconhecidas', unk)
+    if len(hid) < 80: raise RuntimeError(f'só {len(hid)} municípios lidos')
+    n = 0
+    for f in d['mun']['features']:
+        p = f['properties']; k = slug(p['n'])
+        if k in hid: p['hid'] = hid[k]; n += 1
+        if k in geo: p['geo'] = geo[k]
+    d['cemaden']['ts'] = (ts[0][0] + ' ' + ts[0][1]) if ts else NOW.strftime('%d/%m/%Y %H:%M')
+    return f"{n} municípios, {d['cemaden']['ts'][11:]}"
 
 # ------------------------------------------------------------------ alertas por quartel
 def alerts(d):
