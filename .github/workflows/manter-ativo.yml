@@ -1,0 +1,19 @@
+name: Manter agendamento ativo
+
+# O GitHub desliga agendamentos de repositórios sem atividade por 60 dias.
+# Esta tarefa reativa o agendamento do painel uma vez por mês.
+on:
+  schedule:
+    - cron: '17 9 1 * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  manter:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh api -X PUT repos/${{ github.repository }}/actions/workflows/atualizar.yml/enable
+        env:
+          GH_TOKEN: ${{ github.token }}
