@@ -3,7 +3,8 @@
 # alertas de quartel, GRD e impacto e grava site/data.json.
 # Se uma fonte falhar, mantém o último dado bom e registra a falha no painel.
 import json, os, re, sys, math, time, datetime as dt, unicodedata, xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeout
+import signal
 from zoneinfo import ZoneInfo
 import requests
 
@@ -43,13 +44,18 @@ def num(x):
     try: return float(x)
     except Exception: return None
 
+SRC_MAX = 240   # cada fonte tem no máximo 4 min; se travar, mantém o dado anterior e segue
 def source(name):
     def deco(fn):
         def run(d):
+            def _tmo(*_): raise TimeoutError(f'fonte passou de {SRC_MAX}s sem responder')
+            old = signal.signal(signal.SIGALRM, _tmo); signal.alarm(SRC_MAX)
             try:
                 msg = fn(d); STATUS[name] = 'ok' + (f' ({msg})' if msg else ''); log('OK  ', name, msg or '')
             except Exception as e:
                 STATUS[name] = 'falhou: ' + str(e)[:120]; log('FAIL', name, repr(e)[:300])
+            finally:
+                signal.alarm(0); signal.signal(signal.SIGALRM, old)
         return run
     return deco
 
@@ -107,12 +113,15 @@ def alertario(d):
     return f'{len(rows)} estações, {hhmm(t)}'
 
 # ------------------------------------------------------------------ ANA
+ANA_DEADLINE = 0
 def ana_one(code):
     ini = (NOW - dt.timedelta(days=1)).strftime('%d/%m/%Y'); fim = NOW.strftime('%d/%m/%Y')
     url = f'https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos?codEstacao={code}&DataInicio={ini}&DataFim={fim}'
-    for k in range(3):
+    R = []
+    for k in range(2):
+        if time.time() > ANA_DEADLINE: break
         try:
-            x = ET.fromstring(S.get(url, timeout=60).content)
+            x = ET.fromstring(S.get(url, timeout=(10, 25)).content)
             R = []
             for n in x.iter('DadosHidrometereologicos'):
                 g = lambda tag: (n.findtext(tag) or '').strip() or None
@@ -134,8 +143,16 @@ def ana_one(code):
 
 @source('rios ANA')
 def ana(d):
+    global ANA_DEADLINE
     codes = [s['code'] for s in d['stations']]
-    with ThreadPoolExecutor(6) as ex: res = dict(ex.map(ana_one, codes))
+    ANA_DEADLINE = time.time() + 150   # teto de 2,5 min: a ANA às vezes trava e derrubava a rodada inteira
+    ex = ThreadPoolExecutor(8); fs = [ex.submit(ana_one, c) for c in codes]; res = {}
+    try:
+        for f in as_completed(fs, timeout=200):
+            try: c, v = f.result(); res[c] = v
+            except Exception: pass
+    except FuturesTimeout: log('ANA: tempo esgotado, seguindo com', len(res), 'respostas')
+    ex.shutdown(wait=False, cancel_futures=True)
     ok = 0; newest = None
     for s in d['stations']:
         a = res.get(s['code'])
