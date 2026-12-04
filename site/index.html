@@ -1204,9 +1204,12 @@ function renderDoc(){
 function luInit(){
   const el = $('lastUpd'); if (!D.lastupd) { el.hidden = true; return; }
   const F = D.fontes || {}; const ks = Object.keys(F);
-  const bad = ks.filter(k => !String(F[k]).startsWith('ok'));
+  const blq = ks.filter(k => /fora do Brasil/.test(String(F[k])));
+  const bad = ks.filter(k => !String(F[k]).startsWith('ok') && !blq.includes(k));
+  const nk = ks.length - blq.length;
   const hora = (D.gerado_txt || '').replace(/^(\d\d\/\d\d)\/\d{4} às /, '$1 ');
-  const st = ks.length ? (bad.length ? `<span class="bad">${ks.length - bad.length} de ${ks.length} fontes ok</span> · falha: ${bad.join(', ')}` : `<span class="ok">todas as ${ks.length} fontes ok</span>`) : '';
+  const st = (nk ? (bad.length ? `<span class="bad">${nk - bad.length} de ${nk} fontes ok</span> · falha: ${bad.join(', ')}` : `<span class="ok">todas as ${nk} fontes ok</span>`) : '')
+    + (blq.length ? ` · <span title="O site do Alerta Rio recusa acesso de servidores fora do Brasil. A capital segue coberta pelos pluviômetros do CEMADEN.">Alerta Rio sem acesso pelo servidor</span>` : '');
   el.innerHTML = `<span class="lus"><b>Atualizado ${hora}</b>${st ? ' · ' + st : ''}</span><span class="lut">detalhes ▾</span><div class="lud">${D.lastupd}</div>`;
   const set = v => { el.classList.toggle('open', v); el.querySelector('.lut').textContent = v ? 'recolher ▴' : 'detalhes ▾'; try { localStorage.setItem('mec_lu_open', v ? '1' : '0'); } catch(e) {}
     setTimeout(() => map && map.invalidateSize(), 50); };

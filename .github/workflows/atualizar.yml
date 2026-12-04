@@ -1,25 +1,28 @@
 name: Atualizar painel
 
+# O agendamento do GitHub (cron) é só um reserva: costuma atrasar ou pular execuções.
+# O ritmo de 15 minutos vem do job "proxima", que espera e dispara a rodada seguinte.
 on:
   schedule:
-    - cron: '*/15 * * * *'   # a cada 15 minutos (o GitHub pode atrasar alguns minutos)
+    - cron: '7,37 * * * *'   # reserva: religa a cadeia se ela parar
   workflow_dispatch:          # botão "Run workflow" para rodar na hora
   push:
     branches: [main]
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
   atualizar:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -41,3 +44,34 @@ jobs:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  proxima:
+    needs: atualizar
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Aguardar e disparar a próxima atualização
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          set -e
+          inicio=$(gh api "repos/$REPO/actions/runs/$RUN" -q .run_started_at)
+          passado=$(( $(date +%s) - $(date -d "$inicio" +%s) ))
+          espera=$(( 15*60 - passado - 45 ))
+          [ $espera -lt 30 ] && espera=30
+          echo "Rodada iniciada em $inicio; aguardando $espera s."
+          sleep $espera
+          outros=$(gh api "repos/$REPO/actions/workflows/atualizar.yml/runs?per_page=30" \
+            -q "[.workflow_runs[] | select(.id != $RUN) | select(.status != \"completed\")] | length")
+          if [ "$outros" -gt 0 ]; then
+            echo "Já existe outra rodada em andamento ou na fila; não disparo outra."
+            exit 0
+          fi
+          gh api -X POST "repos/$REPO/actions/workflows/atualizar.yml/dispatches" -f ref=main
+          echo "Próxima rodada disparada."
