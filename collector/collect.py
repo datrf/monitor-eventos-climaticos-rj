@@ -448,10 +448,11 @@ def abrigos(d):
     from shapely.strtree import STRtree
     q = '[out:json][timeout:180];area["ISO3166-2"="BR-RJ"][admin_level=4]->.rj;(nwr["amenity"="school"](area.rj);nwr["leisure"="stadium"](area.rj););out center tags;'
     E = None
-    for ep in ('https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'):
+    for ep in ('https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'):
         try:
             rr = S.post(ep, data={'data': q}, timeout=200)
-            if rr.ok: E = rr.json()['elements']; break
+            log('overpass', ep, rr.status_code, len(rr.content))
+            if rr.ok and rr.content[:1] == b'{': E = rr.json()['elements']; break
         except Exception as e: log('overpass', ep, repr(e)[:80])
     if E is None: raise RuntimeError('Overpass indisponível')
     G, A = _setores(); tree = STRtree([g for g, _ in G])
