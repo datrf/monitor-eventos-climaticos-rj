@@ -24,6 +24,9 @@ DBG = os.path.join(ROOT, 'debug'); os.makedirs(DBG, exist_ok=True)
 def dump(name, text):
     try: open(os.path.join(DBG, name), 'w', encoding='utf-8').write(text)
     except Exception: pass
+    if os.environ.get('DEBUG_DUMP'):
+        t = re.sub(r'\s+', ' ', text)
+        for i in range(0, min(len(t), 30000), 2000): print(f'DUMP {name} {i}:', t[i:i+2000], flush=True)
 def hhmm(t): return t.strftime('%Hh%M')
 def get(url, **kw):
     last = None
