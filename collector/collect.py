@@ -397,9 +397,10 @@ def marinha(d):
     out = []
     for b in blocos[1:]:
         b = b[:900]
-        m = re.match(r'AVISO NR (\d+/\d{4})\s*\n?(AVISO DE [^\n]+)\s*\n?EMITIDO ÀS ([^\n]+)', b)
+        m = re.match(r'AVISO NR (\d+/\d{4})\s+(AVISO DE [^\n]+?)\s+EMITIDO ÀS\s+(\d{4}Z\s*[-–]\s*\w+\s*[-–]\s*\d{1,2}/\w{3}/\d{4})', b)
         if not m: continue
-        corpo = b[m.end():]; corpo = re.split(r'\n(?:ESTE AVISO|ÁREA [A-Z]+\n|AVISO NR)', corpo)[0]
+        corpo = b[m.end():]; v = re.search(r'VÁLIDO ATÉ \S+', corpo)
+        corpo = corpo[:v.end()] if v else re.split(r'ESTE AVISO|ÁREA [A-Z]+\b|WARNING', corpo)[0]
         if not re.search(r'/RJ|RIO DE JANEIRO|CABO FRIO|ARRAIAL|ANGRA|PARATY|NITER', corpo, re.I): continue
         out.append(dict(nr=m.group(1), tipo=m.group(2).strip().title(), emit=m.group(3).strip(), txt=' '.join(corpo.split())[:400]))
     d['marinha'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'), url='https://www.marinha.mil.br/chm/dados-do-smm-avisos-de-mau-tempo/avisos-de-mau-tempo', a=out)
