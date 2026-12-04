@@ -341,6 +341,61 @@ html,body{overflow-x:hidden}
   body{height:auto;display:block}
   .kpi{padding:2px 5px}
 }
+
+/* ---- faixa de atualização recolhível ---- */
+.lastupd{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;cursor:pointer;user-select:none;padding:4px 16px}
+.lastupd .lus{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lastupd .lut{flex:none;font-size:11px;color:#6b5a28;font-weight:600}
+.lastupd .lud{display:none;flex-basis:100%;padding:2px 0 4px}
+.lastupd.open .lud{display:block}
+.lastupd.open .lus{white-space:normal}
+.lastupd .ok{color:#2b8a3e;font-weight:700}.lastupd .bad{color:#c92a2a;font-weight:700}
+.app{grid-template-columns:420px minmax(0,1fr)}
+aside{min-width:0}
+.grab{display:none}
+.zlow .qmk .gb{display:none}
+
+/* ---- celular ---- */
+@media (max-width:760px){
+  html,body{height:100%;overflow:hidden}
+  body{display:flex!important;flex-direction:column!important;height:100dvh!important}
+  .top{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:4px 8px!important;padding:6px 10px!important;height:auto!important}
+  .brand{min-width:0}
+  .brand .t{font-size:14.5px;overflow:hidden;text-overflow:ellipsis}
+  .brand .s{display:none!important}
+  .upd button{padding:6px 10px}
+  .upd .lbl{display:none}
+  .kpis{grid-column:1 / -1!important;flex-wrap:nowrap!important;overflow-x:auto!important;gap:4px!important}
+  .kh{font-size:8.5px!important;padding:0 4px!important}
+  .kpi{padding:1px 5px!important}
+  .kpi .v{font-size:14px!important;gap:4px}
+  .kpi .l{font-size:8px!important}
+  .lowp{display:none!important}
+  .lastupd{padding:3px 10px;font-size:11.5px}
+    .leaflet-control-zoom{display:none}
+  .app{position:relative;display:block!important;flex:1 1 auto!important;min-height:0;height:auto!important}
+  #map{position:absolute!important;inset:0;height:auto!important}
+  aside{position:absolute!important;left:0;right:0;bottom:0;z-index:1100;height:var(--sh,46%);min-height:0!important;
+        border-radius:14px 14px 0 0;border:none!important;box-shadow:0 -6px 20px rgba(0,0,0,.28);transition:height .22s ease;overflow:hidden}
+  aside.peek{--sh:92px} aside.half{--sh:48%} aside.full{--sh:calc(100% - 6px)}
+  aside.drag{transition:none}
+  .grab{display:flex;flex:none;height:20px;align-items:center;justify-content:center;touch-action:none;cursor:grab}
+  .grab:before{content:'';width:44px;height:5px;border-radius:3px;background:#b9b3a6}
+  .tab{padding:10px 8px 9px!important;font-size:13px!important}
+  .sidetg{display:none!important}
+  .legend{display:none!important}
+  .leaflet-control-scale{display:none}
+  .leaflet-bottom{display:none}
+  .leaflet-top.leaflet-right{max-width:calc(100% - 70px)}
+  .leaflet-top.leaflet-right:has(.lyr:not(.min)){z-index:1300}
+  .lyr:not(.min){width:auto!important;position:fixed;left:8px;right:8px;top:8px;bottom:8px;max-height:none!important;overflow:auto;z-index:1300}
+  .lyr .lh{padding:11px 14px;font-size:14px}
+  .lyr label{padding:7px 0;font-size:13.5px}
+  .lyr input[type=checkbox],.lyr input[type=radio]{width:18px;height:18px}
+  #v-st td:nth-child(4),#v-st th:nth-child(4){display:none}
+  .back{font-size:14px;padding:10px 14px}
+  .leaflet-tooltip.tt{max-width:250px;font-size:12px}
+}
 </style>
 </head>
 <body>
@@ -351,13 +406,14 @@ html,body{overflow-x:hidden}
   </div>
   <div class="kpis" id="kpis"></div>
   <div class="stamp" id="stamp"></div>
-  <div class="upd"><button id="updBtn" type="button" title="Buscar a versão mais recente dos dados publicados"><span class="ic">⟳</span> Atualizar</button>
+  <div class="upd"><button id="updBtn" type="button" title="Buscar a versão mais recente dos dados publicados"><span class="ic">⟳</span><span class="lbl"> Atualizar</span></button>
     <div class="updpop" id="updPop" hidden></div></div>
 </header>
 <div class="lastupd" id="lastUpd"></div>
 <div class="newbar" id="newBar" hidden>Há dados mais novos publicados. <button type="button" onclick="location.reload()">Carregar agora</button></div>
 <div class="app">
-  <aside>
+  <aside id="side">
+    <div class="grab" id="grab" title="Arraste para cima ou para baixo"></div>
     <div class="tabs" id="tabs">
       <button class="tab on" data-v="v-st">Estações</button>
       <button class="tab" data-v="v-bo">Boletim</button><button class="tab" data-v="v-imp">Impacto</button><button class="tab" data-v="v-ch">Chuva</button>
@@ -392,7 +448,7 @@ const RANK = ['semdado','semcota','normal','atencao','alerta','inundacao'];
 const TR = {sub:{s:'▲', t:'Em elevação', k:'up'}, desc:{s:'▼', t:'Em descida', k:'dn'}, est:{s:'■', t:'Estável', k:'eq'}};
 const col = k => css(ST[k].c);
 
-const map = L.map('map', {zoomControl:true, attributionControl:false, minZoom:7, maxZoom:13, zoomSnap:.25});
+const map = L.map('map', {zoomControl:true, attributionControl:false, minZoom:(matchMedia('(max-width:760px)').matches ? 6 : 7), maxZoom:13, zoomSnap:.25});
 ['mun:300','bg:400','lbl:410','riv:420','st:460'].forEach(p => { const [n,z] = p.split(':'); map.createPane(n).style.zIndex = z; });
 L.control.scale({imperial:false, position:'bottomleft'}).addTo(map);
 map.on('zoomend', () => map.getContainer().classList.toggle('show-labels', map.getZoom() >= 8.75));
@@ -501,7 +557,7 @@ function legendMode(){
 }
 const rhName = k => D.rh.features.find(f => f.properties.rh === k).properties.nome;
 
-fetch('data.json?t=' + Date.now(), {cache:'no-store'}).then(r => r.json()).then(data => { D = data; init(); initUpdate(); })
+fetch('data.json?t=' + Date.now(), {cache:'no-store'}).then(r => r.json()).then(data => { D = data; init(); initUpdate(); sheetInit(); })
   .catch(() => { $('map').innerHTML = '<p style="padding:20px">Não foi possível carregar os dados.</p>'; });
 
 function statusOf(s){
@@ -571,10 +627,11 @@ function init(){
     L.marker(c, {pane:'munlbl', interactive:false, icon:L.divIcon({className:'munl', iconSize:[140,14], iconAnchor:[70,7], html:f.properties.n})}).addTo(munLbl); });
   regLayer('munn', munLbl);
   window.__rh = {rhGroup, rhLine, rhLbl};
-  map.fitBounds(mun.getBounds(), {padding:[16,16]});
+  window._rjB = mun.getBounds();
+  map.fitBounds(mun.getBounds(), matchMedia('(max-width:760px)').matches ? {paddingTopLeft:[8,70], paddingBottomRight:[8, Math.round(innerHeight*0.42)]} : {padding:[16,16]});
   if (lsaved.fillOp != null) fillOp = lsaved.fillOp;
   setMode(lsaved.mode || 'hid');
-  map.setMaxBounds(mun.getBounds().pad(.6));
+  map.setMaxBounds(mun.getBounds().pad(matchMedia('(max-width:760px)').matches ? 1.5 : .6));
 
   const bgGroup = L.layerGroup();
   const cv = L.canvas({pane:'bg', tolerance:4});
@@ -672,7 +729,7 @@ function init(){
     <div class="kgrp"><div class="kh">Risco hidrológico · CEMADEN-RJ</div><div class="kr">${[['MA','Muito alto'],['A','Alto'],['M','Moderado'],['B','Baixo']].map(([c,t]) =>
       `<div class="kpi${c === 'B' ? ' lowp' : ''}"><div class="v num"><i style="background:${RISK[c].c}"></i>${hc(c)}</div><div class="l">${t}</div></div>`).join('')}</div></div>`;
   $('stamp').innerHTML = D.stamp;
-  if (D.lastupd) $('lastUpd').innerHTML = D.lastupd;
+  luInit();
 
   // ---- tabs ----
   document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
@@ -1088,11 +1145,50 @@ function renderDoc(){
     </ul></div>`;
 }
 
+
+// ---------- faixa de atualização recolhível ----------
+function luInit(){
+  const el = $('lastUpd'); if (!D.lastupd) { el.hidden = true; return; }
+  const F = D.fontes || {}; const ks = Object.keys(F);
+  const bad = ks.filter(k => !String(F[k]).startsWith('ok'));
+  const hora = (D.gerado_txt || '').replace(/^(\d\d\/\d\d)\/\d{4} às /, '$1 ');
+  const st = ks.length ? (bad.length ? `<span class="bad">${ks.length - bad.length} de ${ks.length} fontes ok</span> · falha: ${bad.join(', ')}` : `<span class="ok">todas as ${ks.length} fontes ok</span>`) : '';
+  el.innerHTML = `<span class="lus"><b>Atualizado ${hora}</b>${st ? ' · ' + st : ''}</span><span class="lut">detalhes ▾</span><div class="lud">${D.lastupd}</div>`;
+  const set = v => { el.classList.toggle('open', v); el.querySelector('.lut').textContent = v ? 'recolher ▴' : 'detalhes ▾'; try { localStorage.setItem('mec_lu_open', v ? '1' : '0'); } catch(e) {}
+    setTimeout(() => map && map.invalidateSize(), 50); };
+  let v0 = false; try { v0 = localStorage.getItem('mec_lu_open') === '1'; } catch(e) {}
+  set(v0);
+  el.onclick = e => { if (e.target.closest('a')) return; set(!el.classList.contains('open')); };
+}
+// ---------- painel em gaveta no celular ----------
+const isMob = () => matchMedia('(max-width:760px)').matches;
+function sheet(st){
+  const a = $('side'); if (!a) return;
+  ['peek','half','full'].forEach(c => a.classList.toggle(c, c === st));
+  a.style.removeProperty('--sh');
+  setTimeout(() => map && map.invalidateSize(), 260);
+}
+function sheetInit(){
+  const zc = () => map.getContainer().classList.toggle('zlow', map.getZoom() < 8.5); map.on('zoomend', zc); zc();
+  const a = $('side'), g = $('grab'); if (!a || !g) return;
+  if (isMob()) { sheet('half'); setTimeout(() => { map.invalidateSize(); map.fitBounds(window._rjB, {paddingTopLeft:[8,70], paddingBottomRight:[8, a.getBoundingClientRect().height + 8]}); }, 300); }
+  let y0 = null, h0 = 0, H = 0, moved = false;
+  g.addEventListener('pointerdown', e => { if (!isMob()) return; y0 = e.clientY; h0 = a.getBoundingClientRect().height; H = a.parentElement.getBoundingClientRect().height; moved = false; a.classList.add('drag'); g.setPointerCapture(e.pointerId); });
+  g.addEventListener('pointermove', e => { if (y0 == null) return; const h = Math.max(70, Math.min(H - 6, h0 + (y0 - e.clientY))); if (Math.abs(y0 - e.clientY) > 4) moved = true; a.style.setProperty('--sh', h + 'px'); });
+  const end = e => { if (y0 == null) return; a.classList.remove('drag');
+    if (!moved) { sheet(a.classList.contains('peek') ? 'half' : a.classList.contains('half') ? 'full' : 'peek'); y0 = null; return; }
+    const r = a.getBoundingClientRect().height / H; y0 = null; sheet(r < 0.3 ? 'peek' : r < 0.72 ? 'half' : 'full'); };
+  g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end);
+  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => { if (isMob() && a.classList.contains('peek')) sheet('half'); }));
+  map.on('movestart', () => { if (isMob() && a.classList.contains('full')) sheet('half'); });
+  matchMedia('(max-width:760px)').addEventListener('change', e => { if (e.matches) sheet('half'); else ['peek','half','full'].forEach(c => a.classList.remove(c)); setTimeout(() => map.invalidateSize(), 100); });
+}
 // ---------- detail ----------
 function openDetail(html){
   document.querySelectorAll('.view').forEach(v => v.style.display = 'none');
   $('tabs').style.display = 'none';
   const d = $('detail'); d.innerHTML = `<button class="back" id="bk">‹ Voltar</button>` + html; d.classList.add('on'); d.scrollTop = 0;
+  if (isMob() && !$('side').classList.contains('full')) sheet('half');
   $('bk').onclick = closeDetail;
 }
 function closeDetail(){
