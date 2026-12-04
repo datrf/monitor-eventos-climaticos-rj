@@ -441,6 +441,12 @@ aside{min-width:0}
   #v-st .sn{font-size:14.5px}
 }
 
+
+/* ---- satélite e mar ---- */
+.satc{background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:6px 8px;font-size:12px;display:flex;gap:6px;align-items:center}
+.satc[hidden]{display:none}.satc button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:5px;padding:4px 8px;cursor:pointer}
+.satc button.on{background:var(--ink);color:var(--panel)}.satc .st{min-width:92px;font-variant-numeric:tabular-nums}
+.wvmk{background:none;border:none}.wvmk b{display:block;font-size:10.5px;font-weight:700;color:#0b3d66;text-shadow:0 0 3px #fff,0 0 3px #fff;text-align:center;margin-top:-2px}
 /* ---- calor e fogo ---- */
 #legmode{max-width:300px}
 .fmk svg{filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.45))}
@@ -470,14 +476,14 @@ table.ht{width:100%;table-layout:fixed}table.ht td,table.ht th{padding:6px 8px;w
     <div class="grab" id="grab" title="Arraste para cima ou para baixo"></div>
     <div class="tabs" id="tabs">
       <button class="tab on" data-v="v-st">Estações</button>
-      <button class="tab" data-v="v-bo">Boletim</button><button class="tab" data-v="v-imp">Impacto</button><button class="tab" data-v="v-ch">Chuva</button><button class="tab" data-v="v-cal">Calor</button><button class="tab" data-v="v-ven">Vento</button>
+      <button class="tab" data-v="v-bo">Boletim</button><button class="tab" data-v="v-imp">Impacto</button><button class="tab" data-v="v-ch">Chuva</button><button class="tab" data-v="v-cal">Calor</button><button class="tab" data-v="v-ven">Vento</button><button class="tab" data-v="v-mar">Mar</button>
       <button class="tab" data-v="v-mu">Municípios</button>
       <button class="tab" data-v="v-rv">Bacias</button>
       <button class="tab" data-v="v-doc">Fontes</button>
     </div>
     <div class="view on" id="v-st"></div>
     <div class="view" id="v-rv"></div>
-    <div class="view" id="v-bo"></div><div class="view" id="v-imp"></div><div class="view" id="v-ch"></div><div class="view" id="v-cal"></div><div class="view" id="v-ven"></div>
+    <div class="view" id="v-bo"></div><div class="view" id="v-imp"></div><div class="view" id="v-ch"></div><div class="view" id="v-cal"></div><div class="view" id="v-ven"></div><div class="view" id="v-mar"></div>
     <div class="view" id="v-mu"></div>
     <div class="view" id="v-doc"></div>
     <div class="detail" id="detail"></div>
@@ -539,8 +545,9 @@ const LDEF = [
   ['Limites', [['munl','Limites municipais',true],['munn','Nomes dos municípios',true,8.5],['rhl','Limites das regiões hidrográficas',true],['rhn','Nomes das regiões hidrográficas',false,7.4]]],
   ['Hidrografia', [['rvm','Rios principais (traçado modelado)',true],['rvc','Rios costeiros (esquemático)',true],['rvb','Afluentes sem nome',true],['rvn','Nomes dos rios',false,8]]],
   ['Quartéis CBMERJ', [['obm','Quartéis com área de atuação',true],['obmn','Nomes dos quartéis',false,9],['obma','Áreas de atuação (quartel mais próximo)',false],['obme','Unidades especializadas (CBA VIII e X)',true]]],
-  ['Saúde', [['hosp','Hospitais (CNES · leitos e UTI)',false],['upa','Pronto atendimento e UPA 24 h',false]]],
-  ['Vento', [['wind','Vento previsto animado (Open-Meteo)',false],['vq','Quartéis em alerta de vento',true]]],
+  ['Saúde', [['hosp','Hospitais públicos (CNES · leitos e UTI)',false],['hpri','Hospitais privados e filantrópicos (CNES)',false],['upa','Pronto atendimento e UPA 24 h',false]]],
+  ['Vento e nuvens', [['sat','Nuvens por satélite, animado (GOES-19 · NASA)',false],['wind','Vento previsto animado (Open-Meteo)',false],['vq','Quartéis em alerta de vento',true]]],
+  ['Mar', [['waves','Ondas previstas no litoral (Open-Meteo Marine)',false]]],
   ['Calor e fogo', [['heat','Sensação térmica prevista (índice de calor)',false],['fire','Focos de incêndio · INPE, últimas 48 h',true],['cq','Quartéis em alerta de calor e fogo',true]]],
   ['Risco e impacto', [['imp','Área de impacto (5 km dos pluviômetros com chuva forte)',true],['fcu','Favelas e comunidades urbanas (IBGE)',false,10]]],
   ['Monitoramento', [['st','Estações de nível · rede básica ANA/SGB',true],['stse','Réguas a jusante de usinas (setor elétrico)',true],['stn','Nomes das estações',true,8.75],['plu','Chuva medida · pluviômetros CEMADEN',true],['sir','Sirenes de alerta (CEMADEN-RJ)',true],['rain','Chuva prevista (Open-Meteo)',false],['wg','Windguru (capital)',false]]],
@@ -818,12 +825,13 @@ function init(){
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === b.dataset.v));
     if (b.dataset.v === 'v-ch' && !LY.plu.on) setLayer('plu', true);
     if (b.dataset.v === 'v-cal' && mode !== 'cal') setMode('cal');
+    if (b.dataset.v === 'v-mar' && LY.waves && !LY.waves.on) setLayer('waves', true);
     if (b.dataset.v === 'v-ven') { if (mode !== 'gust') setMode('gust'); if (LY.wind && !LY.wind.on) setLayer('wind', true); }
     if (b.dataset.v === 'v-bo' && mode !== 'vin') setMode('vin');
     if (b.dataset.v === 'v-imp' && LY.imp && !LY.imp.on) setLayer('imp', true);
   });
 
-  renderStations(); renderMuns(); renderRivers(); renderDoc(); renderRain(); renderCalor(); renderVento(); renderBol(); if (window.renderImpact) renderImpact();
+  renderStations(); renderMuns(); renderRivers(); renderDoc(); renderRain(); renderCalor(); renderVento(); renderMar(); renderBol(); if (window.renderImpact) renderImpact();
 
   // ---- legend ----
   const leg = L.control({position:'bottomleft'});
@@ -847,7 +855,7 @@ function init(){
   leg.addTo(map);
 
   if (window.riskInit) riskInit();
-  heatInit(); windInit();
+  heatInit(); windInit(); satInit(); marInit();
   // ---- painel de camadas ----
   const lc = L.control({position:'topright'});
   lc.onAdd = () => {
@@ -855,7 +863,7 @@ function init(){
     const sw = {base:'<i class="sq" style="background:var(--outer);border:1px solid var(--state)"></i>', munl:'<i class="ln" style="border-top:1px solid #5f5a50"></i>', munn:'<b class="tx">Aa</b>',
       rhl:'<i class="ln" style="border-top:2px dashed var(--ink)"></i>', rhn:'<b class="tx">RH</b>', rvm:'<i class="ln" style="border-top:3px solid var(--river)"></i>',
       rvc:'<i class="ln" style="border-top:3px dashed var(--sch)"></i>', rvb:'<i class="ln" style="border-top:1px solid var(--riverBg)"></i>', rvn:'<b class="tx" style="color:var(--river);font-style:italic">Aa</b>',
-      st:'<i class="dt" style="background:var(--ok)"></i>', stse:'<i class="dt" style="background:var(--nocota);border-style:dashed"></i>', stn:'<b class="tx">Aa</b>', obm:'<span class="tk sw1">'+TRUCK+'</span>', obmn:'<b class="tx">Aa</b>', obma:'<i class="ln" style="border-top:1px dashed #3b2f6b"></i>', obme:'<span class="tk sw1 e">'+TRUCK+'</span>', plu:'<i class="dt" style="background:#d4a514;width:9px;height:9px;border:1.5px solid #fff;box-shadow:0 0 0 1px #8a6d0b"></i>', rain:'<i class="dt" style="background:#3d8fd1;width:12px;height:12px"></i>', wg:'<i class="sq" style="background:#3d8fd1">W</i>', hosp:'<i class="hsw">+</i>', wind:'<i class="ln" style="border-top:2px dotted #4263eb"></i>', vq:'<i class="dt" style="background:transparent;border:2.5px solid #4263eb;width:12px;height:12px"></i>', heat:'<i class="dt" style="background:#f2994a;border:1.5px solid #fff;box-shadow:0 0 0 1px #c46a1e"></i>', fire:'<span style="color:#d9480f;font-size:14px;line-height:1">▲</span>', cq:'<i class="dt" style="background:transparent;border:2.5px solid #d9480f;width:12px;height:12px"></i>', upa:'<i class="hsw u">+</i>', sir:'<i class="dt" style="background:#2b8a3e;border:1.5px solid #fff;box-shadow:0 0 0 1px #2b8a3e"></i>', imp:'<i class="dt" style="background:transparent;border:1.5px dashed #c92a2a"></i>', fcu:'<i class="sq" style="background:rgba(194,24,91,.15);border:1.5px solid #c2185b"></i>'};
+      st:'<i class="dt" style="background:var(--ok)"></i>', stse:'<i class="dt" style="background:var(--nocota);border-style:dashed"></i>', stn:'<b class="tx">Aa</b>', obm:'<span class="tk sw1">'+TRUCK+'</span>', obmn:'<b class="tx">Aa</b>', obma:'<i class="ln" style="border-top:1px dashed #3b2f6b"></i>', obme:'<span class="tk sw1 e">'+TRUCK+'</span>', plu:'<i class="dt" style="background:#d4a514;width:9px;height:9px;border:1.5px solid #fff;box-shadow:0 0 0 1px #8a6d0b"></i>', rain:'<i class="dt" style="background:#3d8fd1;width:12px;height:12px"></i>', wg:'<i class="sq" style="background:#3d8fd1">W</i>', hosp:'<i class="hsw">+</i>', hpri:'<svg viewBox="0 0 16 16" width="15" height="15" style="vertical-align:-3px"><path d="M8 1 15 8 8 15 1 8z" fill="#1c7ed6" stroke="#fff" stroke-width="1.5"/><path d="M7.1 4.6h1.8v2.5h2.5v1.8H8.9v2.5H7.1V8.9H4.6V7.1h2.5z" fill="#fff"/></svg>', sat:'<i class="sq" style="background:linear-gradient(90deg,#fff,#9aa5b1,#4dabf7)"></i>', waves:'<span style="color:#1971c2;font-size:14px">≈</span>', wind:'<i class="ln" style="border-top:2px dotted #4263eb"></i>', vq:'<i class="dt" style="background:transparent;border:2.5px solid #4263eb;width:12px;height:12px"></i>', heat:'<i class="dt" style="background:#f2994a;border:1.5px solid #fff;box-shadow:0 0 0 1px #c46a1e"></i>', fire:'<span style="color:#d9480f;font-size:14px;line-height:1">▲</span>', cq:'<i class="dt" style="background:transparent;border:2.5px solid #d9480f;width:12px;height:12px"></i>', upa:'<i class="hsw u">+</i>', sir:'<i class="dt" style="background:#2b8a3e;border:1.5px solid #fff;box-shadow:0 0 0 1px #2b8a3e"></i>', imp:'<i class="dt" style="background:transparent;border:1.5px dashed #c92a2a"></i>', fcu:'<i class="sq" style="background:rgba(194,24,91,.15);border:1.5px solid #c2185b"></i>'};
     d.innerHTML = `<div class="lh"><b>Camadas</b><span class="tg">▾</span></div><div class="lb">
       <div class="lg"><div class="lgh">Preenchimento dos municípios</div>
         ${[['hid','Risco hidrológico (CEMADEN-RJ)'],['geo','Risco de deslizamento (CEMADEN-RJ)'],['vin','Chuva medida em 6 h (pluviômetros)'],['cal','Sensação térmica prevista (calor)'],['gust','Rajada máxima prevista (vento)'],['rh','Região hidrográfica'],['srid','Risco de deslizamento por setor (CEPEDEC)'],['srin','Risco de inundação por setor (CEPEDEC)'],['sriv','Risco de incêndio em vegetação por setor (CEPEDEC)'],['none','Nenhum']].map(([k,t]) => `<label><input type="radio" name="fill" value="${k}" ${k === mode ? 'checked' : ''}> ${t}</label>`).join('')}
@@ -1437,6 +1445,91 @@ function renderVento(){
   el.querySelectorAll('[data-m]').forEach(t => t.onclick = () => showMun(t.dataset.m, true));
   el.querySelectorAll('[data-q]').forEach(t => t.onclick = () => showObm(t.dataset.q));
   const a = el.querySelector('#wdy'); if (a) a.onclick = () => { a.href = windyUrl(); };
+}
+
+// ---------- nuvens por satélite (NASA GIBS, GOES-19) ----------
+const SATP = {ir:{ly:'GOES-East_ABI_Band13_Clean_Infrared', lv:6, t:'Infravermelho (dia e noite)'}, cor:{ly:'GOES-East_ABI_GeoColor', lv:7, t:'Cor (de dia)'}};
+let SAT = {p:'ir', fr:[], k:0, play:true, tm:null, t0:null, ctl:null};
+const satUrl = (p, t) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/${SATP[p].ly}/default/${t}/GoogleMapsCompatible_Level${SATP[p].lv}/{z}/{y}/{x}.png`;
+const satIso = d => d.toISOString().slice(0, 19) + 'Z';
+function satProbe(t){ return new Promise(res => { const im = new Image(); im.onload = () => res(true); im.onerror = () => res(false); im.src = satUrl('ir', satIso(t)).replace('{z}/{y}/{x}', '5/18/12'); }); }
+async function satLatest(){
+  const t = new Date(Date.now() - 20 * 60000); t.setUTCMinutes(Math.floor(t.getUTCMinutes() / 10) * 10, 0, 0);
+  for (let i = 0; i < 8; i++) { if (await satProbe(t)) return t; t.setUTCMinutes(t.getUTCMinutes() - 10); }
+  return null;
+}
+function satBuild(){
+  const g = SAT.grp; g.clearLayers(); SAT.fr = [];
+  if (!SAT.t0) return;
+  for (let i = 11; i >= 0; i--) {
+    const t = new Date(SAT.t0.getTime() - i * 10 * 60000);
+    const l = L.tileLayer(satUrl(SAT.p, satIso(t)), {pane:'sat', opacity:0, maxNativeZoom:SATP[SAT.p].lv, maxZoom:18, attribution:'Satélite: NASA GIBS / NOAA GOES-19'});
+    l.addTo(g); SAT.fr.push([t, l]);
+  }
+  SAT.k = SAT.fr.length - 1; satShow();
+}
+function satShow(){
+  SAT.fr.forEach(([, l], i) => l.setOpacity(i === SAT.k ? .78 : 0));
+  const f = SAT.fr[SAT.k]; if (SAT.ctl) SAT.ctl.querySelector('.st').textContent = f ? hm(f[0]) + (SAT.k === SAT.fr.length - 1 ? ' (última)' : '') : 'sem imagem';
+}
+function satTick(){ clearTimeout(SAT.tm); if (!SAT.play || !LY.sat || !LY.sat.on || !SAT.fr.length) return;
+  SAT.tm = setTimeout(() => { SAT.k = (SAT.k + 1) % SAT.fr.length; satShow(); satTick(); }, SAT.k === SAT.fr.length - 1 ? 1600 : 550); }
+function satInit(){
+  map.createPane('sat').style.zIndex = 405; map.getPane('sat').style.pointerEvents = 'none';
+  SAT.grp = L.layerGroup(); regLayer('sat', SAT.grp);
+  const C = L.control({position:'bottomleft'});
+  C.onAdd = () => { const d = L.DomUtil.create('div', 'satc'); d.hidden = true;
+    d.innerHTML = `<button type="button" class="pp">❚❚</button><span class="st">…</span><button type="button" data-p="ir" class="on">IR</button><button type="button" data-p="cor">Cor</button>`;
+    L.DomEvent.disableClickPropagation(d);
+    d.querySelector('.pp').onclick = () => { SAT.play = !SAT.play; d.querySelector('.pp').textContent = SAT.play ? '❚❚' : '▶'; satTick(); };
+    d.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { SAT.p = b.dataset.p; d.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('on', x === b)); satBuild(); satTick(); });
+    return d; };
+  C.addTo(map); SAT.ctl = C.getContainer();
+  map.on('layeradd layerremove', e => { if (e.layer !== SAT.grp) return; const on = e.type === 'layeradd'; SAT.ctl.hidden = !on;
+    if (on) { if (!SAT.t0) satLatest().then(t => { SAT.t0 = t; satBuild(); satTick(); if (!t) SAT.ctl.querySelector('.st').textContent = 'satélite indisponível'; }); else satTick(); } else clearTimeout(SAT.tm); });
+}
+// ---------- mar: ondas e avisos da Marinha ----------
+const WC = [{t:'Até 1,5 m',c:'#74c0fc'},{t:'1,5 a 2,5 m',c:'#f2c94c'},{t:'2,5 a 3,5 m (nível de aviso de ressaca)',c:'#f2994a'},{t:'3,5 m ou mais',c:'#c92a2a'}];
+const wcat = h => h >= 3.5 ? 3 : h >= 2.5 ? 2 : h >= 1.5 ? 1 : 0;
+const DIRG = {N:0, NE:45, E:90, SE:135, S:180, SW:225, W:270, NW:315};
+const fm1 = v => v.toLocaleString('pt-BR', {minimumFractionDigits:1, maximumFractionDigits:1});
+let MDAY = 0, WMK = [];
+function wvIcon(r){
+  if (!r) return L.divIcon({className:'wvmk', iconSize:[20, 20], html:''});
+  const c = WC[wcat(r[0])].c, a = (DIRG[r[1]] ?? 0) + 180;
+  return L.divIcon({className:'wvmk', iconSize:[34, 34], iconAnchor:[17, 12],
+    html:`<svg viewBox="0 0 24 24" width="24" height="24" style="display:block;margin:0 auto;transform:rotate(${a}deg)"><circle cx="12" cy="12" r="10" fill="${c}" stroke="#fff" stroke-width="2"/><path d="M12 5 16 13h-3v6h-2v-6H8z" fill="#fff"/></svg><b>${fm1(r[0])} m</b>`});
+}
+function marTip(x){
+  const r = x[3][MDAY], O = D.ondas;
+  if (!r) return `<b>${x[0]}</b><br>Sem previsão para ${O.days[MDAY]}.`;
+  return `<b>Ondas · ${x[0]}</b> · ${O.days[MDAY]}<br>Altura máxima: <b style="color:${wcat(r[0]) >= 2 ? WC[wcat(r[0])].c : 'inherit'}">${fm1(r[0])} m</b> às ${r[3]} · vindas de <b>${r[1]}</b> · período ${r[2]} s` +
+    `<span class="sub">Previsão Open-Meteo Marine em mar aberto, perto da costa. Na praia a onda varia com a exposição. Aviso oficial de ressaca: Marinha (CHM).</span>`;
+}
+function marInit(){
+  const g = L.layerGroup(); WMK = [];
+  ((D.ondas || {}).p || []).forEach(x => { const m = L.marker([x[1], x[2]], {icon:wvIcon(x[3][MDAY]), pane:'fire'}).bindTooltip(() => marTip(x), {className:'tt', direction:'top'}); m.addTo(g); WMK.push([x, m]); });
+  regLayer('waves', g);
+}
+function setMday(k){ MDAY = k; WMK.forEach(([x, m]) => m.setIcon(wvIcon(x[3][MDAY]))); renderMar(); if (LY.waves && !LY.waves.on) setLayer('waves', true); }
+function renderMar(){
+  const el = $('v-mar'); if (!el) return;
+  const O = D.ondas, M = D.marinha;
+  const rows = O ? O.p.filter(x => x[3][MDAY]) : [];
+  const mx = rows.reduce((a, x) => Math.max(a, x[3][MDAY][0]), 0);
+  el.innerHTML = `
+    <div class="blk" style="border-left:4px solid #1971c2"><h3>Avisos da Marinha (CHM) · litoral do RJ</h3>
+      ${M ? (M.a.length ? M.a.map(a => `<p style="margin:4px 0"><b>${a.tipo}</b> · nº ${a.nr} · emitido ${a.emit}<br><span style="font-size:12px">${a.txt}</span></p>`).join('') : '<p class="note">Nenhum aviso de mau tempo da Marinha citando o litoral do RJ na última consulta.</p>') + `<p class="note">Consulta de ${M.ts}. <a class="lnk" href="${M.url}" target="_blank" rel="noopener">Ver todos os avisos no site da Marinha ↗</a></p>`
+        : '<p class="note">Os avisos da Marinha ainda não foram coletados. <a class="lnk" href="https://www.marinha.mil.br/chm/dados-do-smm-avisos-de-mau-tempo/avisos-de-mau-tempo" target="_blank" rel="noopener">Ver no site da Marinha ↗</a></p>'}</div>
+    ${O ? `<div class="blk"><h3>Ondas previstas · ${O.days[MDAY]}</h3>
+      <div class="cday">${O.days.map((d, k) => `<button type="button" data-d="${k}" class="${k === MDAY ? 'on' : ''}">${d}</button>`).join('')}</div>
+      <p style="margin-top:6px">Maior onda prevista: <b style="color:${wcat(mx) >= 2 ? WC[wcat(mx)].c : 'inherit'}">${fm1(mx)} m</b>.${mx >= 2.5 ? ' <b>Altura no nível dos avisos de ressaca da Marinha.</b>' : ''}</p>
+      <div class="hcs">${WC.map(w => `<span><i style="background:${w.c}"></i>${w.t}</span>`).join('')}</div></div>
+    <table class="ht"><tbody>${rows.map(x => { const r = x[3][MDAY]; return `<tr class="row" data-w="${x[1]},${x[2]}"><td><span class="sn">${x[0]}</span><div class="sr">vindas de ${r[1]} · período ${r[2]} s · pico às ${r[3]}</div></td><td class="r num"><b style="color:${wcat(r[0]) >= 1 ? WC[wcat(r[0])].c : 'inherit'}">${fm1(r[0])} m</b></td></tr>`; }).join('')}</tbody></table>
+    <div class="note" style="padding:10px 16px 16px">Previsão de ${O.ts}. Fonte: ${O.fonte}. A seta no mapa aponta para onde a onda vai. A Marinha costuma emitir aviso de ressaca para ondas de 2,5 m ou mais; o aviso oficial é o dela.</div>`
+      : '<div class="note" style="padding:12px 16px">A previsão de ondas ainda não foi coletada. Ela aparece na próxima atualização automática.</div>'}`;
+  el.querySelectorAll('[data-d]').forEach(b => b.onclick = () => setMday(+b.dataset.d));
+  el.querySelectorAll('[data-w]').forEach(t => t.onclick = () => { const [a, b] = t.dataset.w.split(',').map(Number); if (LY.waves && !LY.waves.on) setLayer('waves', true); map.flyTo([a, b], 11); if (isMob()) sheet('peek'); });
 }
 // ---------- cartão ao tocar (celular) ----------
 const TAP = {t:0};

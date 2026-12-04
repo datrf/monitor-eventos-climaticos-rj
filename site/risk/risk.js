@@ -167,17 +167,17 @@ function riskInit(){
   regLayer('sir', sg);
   // hospitais e pronto atendimento (CNES)
   map.createPane('hosp').style.zIndex = 456;
-  const hg = L.layerGroup(), ug = L.layerGroup();
+  const hg = L.layerGroup(), pg = L.layerGroup(), ug = L.layerGroup();
   ((D.hosp || {}).h || []).forEach(h => {
     const [c, nm, tp, la, lo, mu, ba, en, tel, h24, fl, cp] = h, upa = tp === 73;
     const lt = cp ? cp[0] : 0, uti = cp ? cp[2] : 0;
     const sz = upa ? 16 : lt >= 200 ? 22 : lt >= 50 ? 19 : 16;
     const ic = L.divIcon({className:'hmk', iconSize:[sz, sz], iconAnchor:[sz/2, sz/2],
       html: upa ? `<svg viewBox="0 0 16 16" width="${sz}" height="${sz}"><rect x="1" y="1" width="14" height="14" rx="3" fill="#e8590c" stroke="#fff" stroke-width="1.4"/><path d="M6.6 4h2.8v2.6H12v2.8H9.4V12H6.6V9.4H4V6.6h2.6z" fill="#fff"/></svg>`
-        : `<svg viewBox="0 0 16 16" width="${sz}" height="${sz}"><circle cx="8" cy="8" r="7" fill="${uti ? '#c92a2a' : '#fff'}" stroke="${uti ? '#fff' : '#c92a2a'}" stroke-width="1.5"/><path d="M6.8 3.8h2.4v3h3v2.4h-3v3H6.8v-3h-3V6.8h3z" fill="${uti ? '#fff' : '#c92a2a'}"/></svg>`});
-    L.marker([la, lo], {icon:ic, pane:'hosp'}).bindTooltip(hospTip(h), {className:'tt', direction:'top', offset:[0, -sz/2]}).addTo(upa ? ug : hg);
+        : hospSvg(h[14] || 'P', uti, sz)});
+    L.marker([la, lo], {icon:ic, pane:'hosp'}).bindTooltip(hospTip(h), {className:'tt', direction:'top', offset:[0, -sz/2]}).addTo(upa ? ug : (h[14] && h[14] !== 'P') ? pg : hg);
   });
-  regLayer('hosp', hg); regLayer('upa', ug);
+  regLayer('hosp', hg); regLayer('hpri', pg); regLayer('upa', ug);
   map.on('click', riskClick);
   if (RTH[mode]) riskMode(mode);
 }
@@ -214,6 +214,14 @@ function renderImpact(){
 }
 
 const HTP = {5:'Hospital geral', 7:'Hospital especializado', 15:'Unidade mista', 73:'Pronto atendimento'};
+const HCOL = {P:'#c92a2a', F:'#0c8599', R:'#1c7ed6'};
+const HNAT = {P:'Público', F:'Privado sem fins lucrativos (filantrópico ou associação)', R:'Privado'};
+function hospSvg(k, uti, sz){
+  const c = HCOL[k] || HCOL.P;
+  return k === 'P'
+    ? `<svg viewBox="0 0 16 16" width="${sz}" height="${sz}"><circle cx="8" cy="8" r="7" fill="${uti ? c : '#fff'}" stroke="${uti ? '#fff' : c}" stroke-width="1.5"/><path d="M6.8 3.8h2.4v3h3v2.4h-3v3H6.8v-3h-3V6.8h3z" fill="${uti ? '#fff' : c}"/></svg>`
+    : `<svg viewBox="0 0 16 16" width="${sz}" height="${sz}"><path d="M8 1 15 8 8 15 1 8z" fill="${uti ? c : '#fff'}" stroke="${uti ? '#fff' : c}" stroke-width="1.5"/><path d="M7.1 4.6h1.8v2.5h2.5v1.8H8.9v2.5H7.1V8.9H4.6V7.1h2.5z" fill="${uti ? '#fff' : c}"/></svg>`;
+}
 function hospCap(cp){
   if (!cp) return 'Leitos: sem dado no CNES';
   const u = [cp[4] ? cp[4] + ' adulto' : '', cp[5] ? cp[5] + ' pediátrica' : '', cp[6] ? cp[6] + ' neonatal' : '', cp[7] ? cp[7] + ' queimados' : ''].filter(Boolean);
@@ -223,7 +231,8 @@ function hospTip(h){
   const [c, nm, tp, la, lo, mu, ba, en, tel, h24, fl, cp] = h;
   const sv = [fl[0] === '1' ? 'centro cirúrgico' : '', fl[1] === '1' ? 'obstétrico' : '', fl[2] === '1' ? 'neonatal' : ''].filter(Boolean);
   return `<b>${nm}</b><br>${HTP[tp] || ''} · ${mu}${ba ? ' · ' + ba : ''}` +
+    (h[14] ? `<br><b style="color:${HCOL[h[14]] || 'inherit'}">${HNAT[h[14]] || 'Natureza não informada'}</b>${h[15] && h[14] !== 'P' ? ' · atende SUS' : ''}` : '') +
     `<span class="sub">${hospCap(cp)}</span>` +
     `<span class="sub">${h24 ? 'Atendimento 24 h' : 'Sem plantão 24 h no CNES'}${fl[4] === '1' ? ' · atende SUS' : ''}${sv.length ? ' · ' + sv.join(', ') : ''}</span>` +
-    `<span class="sub">${en}${tel ? ' · tel. ' + tel : ''} · CNES ${c}${h[12] ? ' · <i>posição aproximada (endereço não localizado)</i>' : ''}</span>`;
+    `<span class="sub">${en}${tel ? ' · tel. ' + tel : ''} · CNES ${c}${h[13] ? ' · natureza jurídica ' + h[13] : ''}${h[12] ? ' · <i>posição aproximada (endereço não localizado)</i>' : ''}</span>`;
 }

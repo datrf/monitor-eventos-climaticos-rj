@@ -355,6 +355,56 @@ def vento(d):
                       grid=dict(lo1=lo0, la1=la0, dx=st, dy=st, nx=nx, ny=ny), u=U, v=V, g=G)
     return f'{len(pts)} pontos, {len(steps)} horários'
 
+
+# ------------------------------------------------------------------ mar: ondas (Open-Meteo Marine) e avisos da Marinha
+COSTA = [('Paraty', -23.26, -44.58), ('Angra dos Reis (Ilha Grande)', -23.24, -44.20), ('Mangaratiba (Marambaia)', -23.10, -43.92),
+         ('Rio · Guaratiba', -23.09, -43.57), ('Rio · Barra da Tijuca', -23.04, -43.38), ('Rio · Copacabana', -23.00, -43.18),
+         ('Niterói (Itaipu)', -22.99, -43.05), ('Maricá', -22.98, -42.85), ('Saquarema', -22.96, -42.50), ('Arraial do Cabo', -23.01, -42.03),
+         ('Cabo Frio', -22.90, -41.97), ('Armação dos Búzios', -22.78, -41.84), ('Rio das Ostras', -22.55, -41.88), ('Macaé', -22.42, -41.72),
+         ('Quissamã', -22.15, -41.30), ('São João da Barra', -21.70, -40.95), ('São Francisco de Itabapoana', -21.35, -40.90)]
+def dirtxt(g):
+    if g is None: return '—'
+    return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][int(((g % 360) + 22.5) // 45) % 8]
+
+@source('ondas (Open-Meteo Marine)')
+def ondas(d):
+    url = ('https://marine-api.open-meteo.com/v1/marine?hourly=wave_height,wave_direction,wave_period,swell_wave_height&timezone=America%2FSao_Paulo&forecast_days=4'
+           f'&latitude={",".join(str(p[1]) for p in COSTA)}&longitude={",".join(str(p[2]) for p in COSTA)}')
+    j = get(url).json(); j = j if isinstance(j, list) else [j]
+    days = [(NOW + dt.timedelta(days=k)).strftime('%Y-%m-%d') for k in range(4)]
+    nowh = NOW.strftime('%Y-%m-%dT%H:00'); P = []
+    for (n, la, lo), x in zip(COSTA, j):
+        h = x.get('hourly') or {}; t = h.get('time') or []
+        row = []
+        for dd in days:
+            ii = [i for i, tt in enumerate(t) if tt.startswith(dd) and tt >= nowh[:10] and (h['wave_height'][i] is not None)]
+            if dd == days[0]: ii = [i for i in ii if t[i] >= nowh] or ii
+            if not ii: row.append(None); continue
+            im = max(ii, key=lambda i: h['wave_height'][i])
+            row.append([round(h['wave_height'][im], 1), dirtxt(h['wave_direction'][im]), round(h['wave_period'][im] or 0), t[im][11:13] + 'h'])
+        P.append([n, la, lo, row])
+    d['ondas'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'), fonte='Open-Meteo Marine (modelos de ondas; previsão em mar aberto, perto da costa)',
+                      days=['Hoje'] + [(NOW + dt.timedelta(days=k)).strftime('%d/%m') for k in range(1, 4)], p=P)
+    mx = max((r[0] for x in P for r in x[3][:1] if r), default=0)
+    return f'{len(P)} pontos, maior onda hoje {mx:.1f} m'.replace('.', ',')
+
+@source('avisos da Marinha')
+def marinha(d):
+    r = S.get('https://www.marinha.mil.br/chm/dados-do-smm-avisos-de-mau-tempo/avisos-de-mau-tempo', timeout=40); r.raise_for_status()
+    txt = re.sub(r'<[^>]+>', '\n', r.text); txt = re.sub(r'&nbsp;|&#160;', ' ', txt)
+    txt = '\n'.join(l.strip() for l in txt.splitlines() if l.strip())
+    blocos = re.split(r'(?=AVISO NR \d+/\d{4})', txt)
+    out = []
+    for b in blocos[1:]:
+        b = b[:900]
+        m = re.match(r'AVISO NR (\d+/\d{4})\s*\n?(AVISO DE [^\n]+)\s*\n?EMITIDO ÀS ([^\n]+)', b)
+        if not m: continue
+        corpo = b[m.end():]; corpo = re.split(r'\n(?:ESTE AVISO|ÁREA [A-Z]+\n|AVISO NR)', corpo)[0]
+        if not re.search(r'/RJ|RIO DE JANEIRO|CABO FRIO|ARRAIAL|ANGRA|PARATY|NITER', corpo, re.I): continue
+        out.append(dict(nr=m.group(1), tipo=m.group(2).strip().title(), emit=m.group(3).strip(), txt=' '.join(corpo.split())[:400]))
+    d['marinha'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'), url='https://www.marinha.mil.br/chm/dados-do-smm-avisos-de-mau-tempo/avisos-de-mau-tempo', a=out)
+    return f'{len(out)} avisos para o litoral do RJ'
+
 # ------------------------------------------------------------------ sirenes (experimental)
 @source('sirenes')
 def sirenes(d):
@@ -625,7 +675,9 @@ def texts(d):
 
 def main():
     d = load_base()
-    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, vento, sirenes, cemadenrj): fn(d)
+    try: d['hosp'] = json.load(open(os.path.join(STATIC, 'hosp.json')))
+    except Exception as e: log('hosp.json', repr(e))
+    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, vento, ondas, marinha, sirenes, cemadenrj): fn(d)
     try: alerts(d); STATUS['quartéis e GRD'] = 'ok'
     except Exception as e: STATUS['quartéis e GRD'] = 'falhou: ' + str(e)[:100]; log('FAIL alerts', repr(e))
     try: impact(d); STATUS['impacto'] = 'ok'
