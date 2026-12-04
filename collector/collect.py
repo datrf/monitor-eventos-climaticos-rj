@@ -1,0 +1,472 @@
+# Coletor automático do painel "Monitoramento Hidrológico · RJ".
+# Roda a cada 15 minutos no GitHub Actions. Lê as fontes públicas, recalcula
+# alertas de quartel, GRD e impacto e grava site/data.json.
+# Se uma fonte falhar, mantém o último dado bom e registra a falha no painel.
+import json, os, re, sys, math, time, datetime as dt, unicodedata, xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from zoneinfo import ZoneInfo
+import requests
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, 'site', 'data.json')
+STATIC = os.path.join(HERE, 'static')
+TZ = ZoneInfo('America/Sao_Paulo')
+NOW = dt.datetime.now(TZ).replace(tzinfo=None, second=0, microsecond=0)
+LIVE_URL = os.environ.get('LIVE_URL', '')  # endereço público do data.json (último dado bom)
+UA = {'User-Agent': 'Mozilla/5.0 (painel-hidrologico-rj; monitoramento publico de chuvas)'}
+
+S = requests.Session(); S.headers.update(UA)
+STATUS = {}  # fonte -> 'ok HHhMM' ou 'falhou: motivo'
+
+def log(*a): print(*a, flush=True)
+def hhmm(t): return t.strftime('%Hh%M')
+def get(url, **kw):
+    last = None
+    for k in range(3):
+        try:
+            r = S.get(url, timeout=kw.pop('timeout', 40) if k == 0 else 40, **kw)
+            r.raise_for_status(); return r
+        except Exception as e:
+            last = e; time.sleep(3)
+    raise last
+def nrm(s): return unicodedata.normalize('NFD', s or '').encode('ascii', 'ignore').decode().upper().strip()
+def slug(s): return re.sub(r'[^a-z]+', '-', nrm(s).lower()).strip('-')
+def num(x):
+    try: return float(x)
+    except Exception: return None
+
+def source(name):
+    def deco(fn):
+        def run(d):
+            try:
+                msg = fn(d); STATUS[name] = 'ok' + (f' ({msg})' if msg else ''); log('OK  ', name, msg or '')
+            except Exception as e:
+                STATUS[name] = 'falhou: ' + str(e)[:120]; log('FAIL', name, repr(e)[:300])
+        return run
+    return deco
+
+# ------------------------------------------------------------------ base
+def load_base():
+    if LIVE_URL:
+        try:
+            d = get(LIVE_URL + ('&' if '?' in LIVE_URL else '?') + 't=' + str(int(time.time()))).json()
+            if 'plu' in d and 'mun' in d: log('base: data.json publicado'); return d
+        except Exception as e: log('base publicada indisponível:', e)
+    log('base: seed'); return json.load(open(os.path.join(STATIC, 'seed.json')))
+
+# ------------------------------------------------------------------ CEMADEN
+@source('pluviômetros CEMADEN')
+def cemaden(d):
+    j = get('https://resources.cemaden.gov.br/graficos/interativo/getJson2.php?uf=RJ').json()
+    raw = {}
+    for x in j:
+        h = x.get('datahoraUltimovalor')
+        if not h: continue
+        t = dt.datetime.strptime(h, '%d/%m/%y %H:%M') - dt.timedelta(hours=3)
+        raw[int(x['idestacao'])] = ([x.get(k) for k in ('acc1hr','acc3hr','acc6hr','acc12hr','acc24hr','acc48hr','acc72hr','acc96hr')], t)
+    n = 0; newest = None
+    for r in d['plu']['st']:
+        if r[6] == 'R': continue
+        if r[0] in raw:
+            v, t = raw[r[0]]; age = max(0, int((NOW - t).total_seconds() // 60))
+            r[7:15] = [(float(x) if x not in (None, '-', '') else (0.0 if age <= 60 else None)) for x in v]
+            r[15] = t.strftime('%d/%m %H:%M'); r[16] = age
+            if age <= 60: n += 1; newest = max(newest or t, t)
+        else:
+            r[7:15] = [None] * 8; r[16] = 9999
+    if n < 20: raise RuntimeError(f'só {n} estações com dado recente')
+    d['plu']['ts'] = NOW.strftime('%d/%m/%Y %H:%M')
+    return f'{n} estações, {hhmm(newest)}'
+
+# ------------------------------------------------------------------ Alerta Rio
+@source('Alerta Rio')
+def alertario(d):
+    j = get('https://websempre.rio.rj.gov.br/json/chuvas').json()
+    rows = []
+    for i, o in enumerate(j['objects']):
+        dd = o.get('data') or {}
+        t = dt.datetime.fromisoformat(o['read_at']).astimezone(TZ).replace(tzinfo=None)
+        age = max(0, int((NOW - t).total_seconds() // 60))
+        f = lambda k: (round(dd[k], 1) if dd.get(k) is not None else None)
+        a6 = f('h04') if f('h04') is not None else f('h03')
+        rows.append([f'AR{i+1}', o['name'], 'Rio de Janeiro', 'RJ', o['location'][0], o['location'][1], 'R',
+                     f('h01'), f('h03'), a6, None, f('h24'), None, None, f('h96'), t.strftime('%d/%m %H:%M'), age])
+    if len(rows) < 10: raise RuntimeError('poucas estações')
+    d['plu']['st'] = [r for r in d['plu']['st'] if r[6] != 'R'] + rows
+    d['plu']['ar_ts'] = t.strftime('%d/%m/%Y %H:%M')
+    return f'{len(rows)} estações, {hhmm(t)}'
+
+# ------------------------------------------------------------------ ANA
+def ana_one(code):
+    ini = (NOW - dt.timedelta(days=1)).strftime('%d/%m/%Y'); fim = NOW.strftime('%d/%m/%Y')
+    url = f'https://telemetriaws1.ana.gov.br/ServiceANA.asmx/DadosHidrometeorologicos?codEstacao={code}&DataInicio={ini}&DataFim={fim}'
+    for k in range(3):
+        try:
+            x = ET.fromstring(S.get(url, timeout=60).content)
+            R = []
+            for n in x.iter('DadosHidrometereologicos'):
+                g = lambda tag: (n.findtext(tag) or '').strip() or None
+                if g('DataHora'): R.append((dt.datetime.strptime(g('DataHora')[:19], '%Y-%m-%d %H:%M:%S'), num(g('Nivel')), num(g('Vazao')), num(g('Chuva'))))
+            if R: break
+        except Exception: R = []
+        time.sleep(2)
+    if not R: return code, None
+    R.sort(key=lambda r: r[0], reverse=True); t0 = R[0][0]
+    def at(h):
+        for r in R:
+            if r[1] is not None and r[0] <= t0 - dt.timedelta(hours=h): return r[1]
+    last = next((r[1] for r in R if r[1] is not None), None)
+    w24 = [r for r in R if r[0] > t0 - dt.timedelta(hours=24)]
+    mx = max([r[1] for r in w24 if r[1] is not None], default=None)
+    q = next((r[2] for r in R if r[2] is not None), None)
+    ch = round(sum(r[3] or 0 for r in w24), 1)
+    return code, (t0, last, at(6), at(24), mx, q, ch)
+
+@source('rios ANA')
+def ana(d):
+    codes = [s['code'] for s in d['stations']]
+    with ThreadPoolExecutor(6) as ex: res = dict(ex.map(ana_one, codes))
+    ok = 0; newest = None
+    for s in d['stations']:
+        a = res.get(s['code'])
+        if not a: continue
+        t, now, v6, v24, mx, q, r = a
+        if (NOW - t).total_seconds() > 36 * 3600: continue
+        ok += 1; newest = max(newest or t, t)
+        s['t'] = t.strftime('%d/%m %H:%M')
+        if s['code'] == '58305000':
+            if q: s['qtrend'] = [round(q), s.get('q') or round(q)]; s['q'] = round(q)
+            s['rain24'] = r; continue
+        if now is None: continue
+        s['now'] = now
+        for k, v in (('d6', v6), ('d24', v24)):
+            s[k] = None if v is None else round(now - v, 1)
+            if isinstance(s[k], float) and s[k].is_integer(): s[k] = int(s[k])
+        s['max24'] = mx; s['q'] = None if q is None else round(q); s['rain24'] = r
+    if ok < 5: raise RuntimeError(f'só {ok} estações responderam')
+    d['updated'] = NOW.strftime('%d/%m/%Y') + ', leituras até ' + hhmm(newest)
+    return f'{ok} de {len(codes)} estações, {hhmm(newest)}'
+
+# ------------------------------------------------------------------ INMET
+SEV = {'Perigo Potencial': ('amarelo', 1), 'Perigo': ('laranja', 2), 'Grande Perigo': ('vermelho', 3)}
+@source('avisos INMET')
+def inmet(d):
+    j = get('https://apiprevmet3.inmet.gov.br/avisos/ativos').json()
+    out = []; lar = set(); total_rj = 92
+    for a in (j.get('hoje') or []) + (j.get('futuro') or []):
+        ms = [m.split(' - RJ')[0].strip() for m in (a.get('municipios') or '').split(',') if ' - RJ' in m]
+        if not ms: continue
+        cor, nv = SEV.get(a.get('severidade'), ('amarelo', 1))
+        ini = dt.datetime.strptime(a['inicio'][:16], '%Y-%m-%d %H:%M'); fim = dt.datetime.strptime(a['fim'][:16], '%Y-%m-%d %H:%M')
+        vig = ini <= NOW <= fim
+        alcance = 'todo o estado' if len(ms) >= total_rj - 2 else f'{len(ms)} municípios'
+        out.append(dict(id=a['id'], tipo=a.get('descricao', ''), sev=f"{a.get('severidade')} ({cor}) · {alcance}" + (' · EM VIGOR' if vig else ''),
+                        ini=ini.strftime('%d/%m %Hh%M'), fim=fim.strftime('%d/%m %Hh%M'), _nv=nv, _vig=vig, _ms=ms, _cor=cor))
+        if vig and nv >= 2: lar |= set(ms)
+    out.sort(key=lambda a: (not a['_vig'], -a['_nv'], a['ini']))
+    vig = [a for a in out if a['_vig']]
+    if vig:
+        top = vig[0]
+        txt = f"Em vigor: aviso {top['_cor']} ({top['tipo']}) em {len(top['_ms'])} municípios do RJ até {top['fim']}."
+        rest = [a for a in vig[1:]]
+        if rest: txt += ' Também: ' + '; '.join(f"{a['_cor']} em {len(a['_ms'])} municípios até {a['fim']}" for a in rest) + '.'
+    else: txt = 'Nenhum aviso do INMET em vigor para o RJ agora.'
+    fut = [a for a in out if not a['_vig']]
+    if fut: txt += ' Próximos: ' + '; '.join(f"{a['_cor']} de {a['ini']} a {a['fim']} ({len(a['_ms'])} municípios)" for a in fut) + '.'
+    d['inmet'] = [{k: v for k, v in a.items() if not k.startswith('_')} for a in out]
+    d['inmet_laranja'] = sorted(lar)
+    d['inmet_txt'] = txt + f' Consulta de {NOW:%d/%m %Hh%M}.'
+    d['_inmet_top'] = (vig[0]['_cor'], len(vig[0]['_ms'])) if vig else None
+    return f'{len(out)} avisos'
+
+# ------------------------------------------------------------------ Open-Meteo
+def om(points, extra=''):
+    out = []
+    for i in range(0, len(points), 50):
+        ch = points[i:i+50]
+        url = ('https://api.open-meteo.com/v1/forecast?hourly=precipitation,wind_gusts_10m&timezone=America%2FSao_Paulo&forecast_days=6'
+               f'&latitude={",".join(str(p[0]) for p in ch)}&longitude={",".join(str(p[1]) for p in ch)}' + extra)
+        j = get(url).json(); out += j if isinstance(j, list) else [j]
+    return out
+
+@source('previsão Open-Meteo')
+def forecast(d):
+    O = json.load(open(os.path.join(STATIC, 'obm.json'))); A = [o for o in O if not o['esp']]
+    st = (NOW + dt.timedelta(hours=1)).strftime('%Y-%m-%dT%H:00')
+    U = om([(o['la'], o['lo']) for o in A])
+    fc = []
+    for x in U:
+        t, p, g = x['hourly']['time'], x['hourly']['precipitation'], x['hourly']['wind_gusts_10m']
+        i0 = t.index(st); p = [v or 0 for v in p]; g = [v or 0 for v in g]
+        b, bt = -1, t[i0]
+        for i in range(i0, i0 + 21):
+            s = sum(p[i:i+4])
+            if s > b: b, bt = s, t[i]
+        s24 = sum(p[i0:i0+24]); s72 = sum(p[i0:i0+72])
+        gi = max(range(i0, i0+24), key=lambda i: g[i])
+        tt = lambda s: s[8:10] + 'T' + s[11:13]
+        fc.append([round(b, 1), tt(bt), round(s24, 1), round(s72, 1), round(g[gi]), tt(t[gi])])
+    d['_fc'] = fc
+    F = d['forecast']['pts']; FX = om([(p['lat'], p['lon']) for p in F])
+    days = [(NOW + dt.timedelta(days=k)).strftime('%Y-%m-%d') for k in range(5)]
+    for p, x in zip(F, FX):
+        t, pr = x['hourly']['time'], [v or 0 for v in x['hourly']['precipitation']]
+        p['v'] = [round(sum(pr[i] for i, tt in enumerate(t) if tt.startswith(dd) and (k > 0 or tt >= st)), 1) for k, dd in enumerate(days)]
+        p['tot'] = round(sum(p['v']), 1)
+    fc_ = d['forecast']; fc_['ts'] = NOW.strftime('%d/%m/%Y %H:%M')
+    fc_['days'] = [f'Hoje {int(st[11:13])}h–24h'] + [(NOW + dt.timedelta(days=k)).strftime('%d/%m') for k in range(1, 5)]
+    fc_['hoje'] = f'das {int(st[11:13])}h às 24h de {NOW:%d/%m}'
+    # comparação de modelos na capital (substitui o Windguru)
+    w = d['windguru']; mods = [('GFS', 'gfs_seamless'), ('ECMWF', 'ecmwf_ifs025'), ('ICON', 'icon_seamless')]
+    url = (f"https://api.open-meteo.com/v1/forecast?latitude={w['lat']}&longitude={w['lon']}&daily=precipitation_sum"
+           f"&timezone=America%2FSao_Paulo&forecast_days=6&models={','.join(m for _, m in mods)}")
+    j = get(url).json()['daily']
+    w['models'] = [[n, [round(v or 0) for v in j[f'precipitation_sum_{m}']]] for n, m in mods]
+    w['days'] = ['Hoje'] + [(NOW + dt.timedelta(days=k)).strftime('%d/%m') for k in range(1, 6)]
+    w['ts'] = NOW.strftime('%d/%m/%Y %H:%M'); w['spot'] = 'capital'
+    w['ini'] = f'{NOW:%d/%m} (dia inteiro); modelos GFS, ECMWF e ICON pelo Open-Meteo'
+    return f'{len(fc)} quartéis e {len(F)} pontos'
+
+# ------------------------------------------------------------------ sirenes (experimental)
+@source('sirenes')
+def sirenes(d):
+    base = 'https://sirene.cbmerj.rj.gov.br:8443/sirenesestadorj/'
+    html = ''
+    for p in ('MapaControle?cmd=consultaPluviometrosMapaPublico', 'mapaFrame.jsp'):
+        try: html += get(base + p, timeout=30).text
+        except Exception as e: log('sirenes', p, e)
+    pos = re.findall(r'LatLng\(\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*\)', html)
+    ics = re.findall(r'imagens/(\w+?)\.png', html)
+    c15 = re.findall(r'Chuva\(15 Min\)[^0-9]*([\d.]+)', html); c1 = re.findall(r'Chuva\(1 Hora\)[^0-9]*([\d.]+)', html)
+    dts = re.findall(r'Data Atualiza\w+:?\s*(?:<[^>]+>\s*)*(\d\d/\d\d)/\d{4} (\d\d:\d\d)', html)
+    log('sirenes: pos', len(pos), 'icones', len(ics), 'c15', len(c15), 'datas', len(dts))
+    if len(pos) < 50 or not (len(pos) == len(ics) == len(c15) == len(c1)):
+        raise RuntimeError('formato da página das sirenes não reconhecido')
+    idx = {(round(s[0], 3), round(s[1], 3)): s for s in d['sirenes']['s']}
+    n = 0
+    for k, (la, lo) in enumerate(pos):
+        s = idx.get((round(float(la), 3), round(float(lo), 3)))
+        if not s: continue
+        st, chv = (ics[k].split('_', 1) + [''])[:2]
+        s[5] = 'atrasada' if chv == 'ATRASADO' else ('tocando' if st.lower() != 'standby' else 'standby')
+        s[6] = {'P': 0, 'FRACA': 1, 'MODERADA': 2, 'FORTE': 3, 'MUITOFORTE': 4}.get(chv)
+        s[7] = float(c15[k]); s[8] = float(c1[k]); s[9] = ' '.join(dts[k]) if k < len(dts) else s[9]; n += 1
+    d['sirenes']['ts'] = NOW.strftime('%d/%m/%Y %H:%M')
+    return f'{n} sirenes'
+
+# ------------------------------------------------------------------ CEMADEN-RJ (experimental)
+@source('risco CEMADEN-RJ')
+def cemadenrj(d):
+    # O painel da Defesa Civil desenha o mapa no navegador. Aqui tentamos achar a API que ele usa.
+    base = 'https://painelcemadenrj.defesacivil.rj.gov.br'
+    html = get(base + '/monitoramento/v2/mapa/', timeout=30).text
+    srcs = re.findall(r'<script[^>]+src="([^"]+)"', html)
+    found = []
+    for s in srcs:
+        if s.startswith('http') and base not in s: continue
+        try: js = get(s if s.startswith('http') else base + ('' if s.startswith('/') else '/monitoramento/v2/mapa/') + s, timeout=30).text
+        except Exception: continue
+        found += re.findall(r'["\'`](/[\w/\-\.]*(?:api|json|risco|nivel|alerta)[\w/\-\.?=&]*)["\'`]', js, re.I)
+    log('CEMADEN-RJ candidatos:', sorted(set(found))[:40])
+    raise RuntimeError('leitura automática ainda não implementada; mantido o último dado')
+
+# ------------------------------------------------------------------ alertas por quartel
+def alerts(d):
+    from shapely.geometry import shape, Point, MultiPoint
+    from shapely.ops import unary_union, voronoi_diagram
+    O = json.load(open(os.path.join(STATIC, 'obm.json'))); A = [o for o in O if not o['esp']]
+    FC = d.pop('_fc', None)
+    if not FC: raise RuntimeError('sem previsão')
+    for o, f in zip(A, FC): o['p4'], o['p4t'], o['p24'], o['d3'], o['gust'], o['gt'] = f
+    mun = {f['properties']['n']: f for f in d['mun']['features']}
+    geoms = {n: shape(f['geometry']) for n, f in mun.items()}
+    state = unary_union(list(geoms.values())).buffer(0)
+    km = lambda a, b, c, e: math.hypot((a-c)*111, (b-e)*111*math.cos(math.radians(a)))
+    vd = voronoi_diagram(MultiPoint([(o['lo'], o['la']) for o in A]), envelope=state.envelope.buffer(1))
+    for o in A:
+        p = Point(o['lo'], o['la']); o['cell'] = [c for c in vd.geoms if c.contains(p)][0].intersection(state)
+    for n, g in geoms.items():
+        rp = g.representative_point(); best = min(A, key=lambda o: km(rp.y, rp.x, o['la'], o['lo'])); best.setdefault('serve', []).append(n)
+    ST = [s for s in d['plu']['st'] if s[16] <= 120 and s[3] == 'RJ']
+    RK = {'MB': 0, 'B': 1, 'M': 2, 'A': 3, 'MA': 4}
+    for o in A:
+        munis = sorted(set(o.get('serve', []) + [o['mun']])); o['munis'] = munis
+        cb = o['cell'].buffer(0.02); ins = [s for s in ST if cb.contains(Point(s[5], s[4]))]
+        o['a72'] = max([s[13] or 0 for s in ins], default=None)
+        h = max(munis, key=lambda m: RK.get(mun[m]['properties']['hid'], 0)); g = max(munis, key=lambda m: RK.get(mun[m]['properties']['geo'], 0))
+        o['hid'] = mun[h]['properties']['hid']; o['geo'] = mun[g]['properties']['geo']
+        c = []
+        if o['p4'] >= 30: c.append(f"previsão de {o['p4']:.0f} mm em 4 h (a partir de {o['p4t'][3:]}h de {o['p4t'][:2]}/{NOW:%m})")
+        if o['p24'] >= 50: c.append(f"previsão de {o['p24']:.0f} mm em 24 h")
+        if o['a72'] is not None and o['a72'] >= 50 and (RK.get(o['hid'], 0) >= 3 or RK.get(o['geo'], 0) >= 3):
+            rk = ' e '.join(([f"risco hidrológico {'muito alto' if o['hid'] == 'MA' else 'alto'}"] if RK.get(o['hid'], 0) >= 3 else []) +
+                            ([f"risco de deslizamento {'muito alto' if o['geo'] == 'MA' else 'alto'}"] if RK.get(o['geo'], 0) >= 3 else []))
+            c.append(f"solo encharcado ({o['a72']:.0f} mm em 72 h) e {rk} no CEMADEN-RJ")
+        o['a3'] = max([s[8] or 0 for s in ins if s[16] <= 60], default=0)
+        if o['a3'] >= 30: c.append(f"chuva forte em curso ({o['a3']:.0f} mm em 3 h medidos)")
+        o['cond'] = c; o['nivel'] = 2 if len(c) >= 2 else 1 if c else 0
+        o['watch'] = o['nivel'] == 0 and (o['p4'] >= 20 or o['p24'] >= 35 or (o['a72'] or 0) >= 50)
+        o['alert_by'] = None
+        if o['p4'] >= 30:
+            dd = int(o['p4t'][:2]); hh = int(o['p4t'][3:])
+            base = NOW.replace(day=dd, hour=0, minute=0) if dd >= NOW.day else (NOW.replace(day=1, hour=0, minute=0) + dt.timedelta(days=32)).replace(day=dd)
+            ab = base + dt.timedelta(hours=hh - 4)
+            o['alert_by'] = ab.strftime('%d/%m %Hh') if ab > NOW else NOW.strftime('%d/%m') + ' agora'
+        o['alert_by'] = o['alert_by'] or (NOW.strftime('%d/%m') + ' agora' if o['nivel'] else None)
+    # GRD (PTO Operação Extremos)
+    OS = json.load(open(os.path.join(STATIC, 'osrm_in.json')))
+    M = [list(map(int, l.split(','))) for l in open(os.path.join(STATIC, 'osrm.csv')).read().strip().split('\n')]
+    T = lambda s, e: M[OS['srcc'].index(s)][OS['dstc'].index(e)]
+    for o in A: o['grd'] = bool(re.match(r'^\d+º GBM$', o['sig'])) or o['sig'] == 'GOCG'
+    from collections import Counter
+    ngrd = Counter(o['cba'] for o in A if o['grd']); used = set(); moved = {}
+    hm = lambda m: f"{m//60}h{m%60:02d}" if m >= 60 else f"{m} min"
+    def best(o):
+        c = [T(g['code'], o['code']) for g in A if g['grd'] and g['nivel'] == 0 and g['cba'] == o['cba'] and g['code'] != o['code']]
+        return min(c) if c else 999
+    for o in sorted([x for x in A if x['nivel'] > 0], key=lambda x: (-x['nivel'], best(x), x['p4t'])):
+        o['grd_sug'] = None
+        if o['grd'] and o['nivel'] < 2: o['grd_txt'] = 'GRD própria em prontidão no quartel'; continue
+        ok = lambda g: g['grd'] and g['nivel'] == 0 and g['code'] != o['code'] and g['code'] not in used and moved.get(g['cba'], 0) < ngrd[g['cba']] - 1
+        cand = [g for g in A if ok(g)]
+        same = sorted([g for g in cand if g['cba'] == o['cba']], key=lambda g: T(g['code'], o['code']))
+        oth = sorted([g for g in cand if g['cba'] != o['cba']], key=lambda g: T(g['code'], o['code']))
+        if same and T(same[0]['code'], o['code']) <= 90: g = same[0]; dec = 'Cmt do ' + o['cba']
+        elif oth and T(oth[0]['code'], o['code']) <= 60: g = oth[0]; dec = 'EMG (apoio entre CBAs)'
+        else:
+            o['grd_sug'] = dict(sec=True, cba=o['cba'])
+            o['grd_txt'] = f"Acionar GRD do apoio secundário do {o['cba']} (PTO 5.1.2); GRDs primárias próximas já empregadas ou a mais de 90 min; decisão: CHEMG ou Subchefe Operacional"; continue
+        t = T(g['code'], o['code']); used.add(g['code']); moved[g['cba']] = moved.get(g['cba'], 0) + 1
+        o['grd_sug'] = dict(de=g['desc'], cba=g['cba'], t=t, tt=hm(t), dec=dec, partir=NOW.strftime('%d/%m') + ' agora', chegar='', watch=g['watch'])
+        o['grd_txt'] = ('GRD adicional' if o['grd'] else 'GRD') + f" do {g['desc']} ({g['cba']}), {hm(t)} por estrada; decisão: {dec}"
+    AD = {o['code']: o for o in A}
+    for u in d['obm']['u']:
+        o = AD.get(u['c'])
+        if not o: continue
+        u.update(nv=o['nivel'], w=o['watch'], cond=o['cond'], ab=o['alert_by'], p4=o['p4'], p4t=o['p4t'], p24=o['p24'], a72=o['a72'], mu=o['munis'],
+                 hid=o['hid'], geo=o['geo'], g=o['gust'], grd=o['grd'], gt=o.get('grd_txt') if o['nivel'] else None, gs=o.get('grd_sug') if o['nivel'] else None)
+    d['obm']['ts'] = NOW.strftime('%d/%m/%Y %H:%M')
+
+# ------------------------------------------------------------------ impacto
+def impact(d):
+    from collections import defaultdict
+    B = json.load(open(os.path.join(STATIC, 'impact_base.json'))); R = 5.0; n = len(B['mun']); Mn = B['muns']
+    def hav(a, b, c, e):
+        p = math.pi/180; x = math.sin((c-a)*p/2)**2 + math.cos(a*p)*math.cos(c*p)*math.sin((e-b)*p/2)**2
+        return 12742*math.asin(math.sqrt(x))
+    MI = {nrm(m).replace("'", ''): i for i, m in enumerate(Mn)}
+    G = defaultdict(list)
+    for i in range(n): G[(int(B['lat'][i]*20), int(B['lon'][i]*20))].append(i)
+    def near(la, lo):
+        return [i for dy in range(-3, 4) for dx in range(-3, 4) for i in G.get((int(la*20)+dy, int(lo*20)+dx), []) if hav(la, lo, B['lat'][i], B['lon'][i]) <= R]
+    def summ(ids):
+        s = {'ridP': 0, 'ridD': 0, 'rinP': 0, 'rinD': 0, 'c9': 0, 'i70': 0, 'pcd': 0, 'pes': 0}; fc = defaultdict(int); bai = defaultdict(int)
+        for i in ids:
+            p = B['pes'][i]; s['pes'] += p; hi = False
+            if B['rid'][i] == 5: s['ridP'] += p; s['ridD'] += B['dom'][i]; hi = True
+            if B['rin'][i] == 5: s['rinP'] += p; s['rinD'] += B['dom'][i]; hi = True
+            if hi:
+                s['c9'] += B['c9'][i]; s['i70'] += B['i70'][i]; s['pcd'] += B['pcd'][i]
+                if B['fcu'][i] >= 0: fc[B['fcu'][i]] += p
+                if B['bibN'][B['bib'][i]]: bai[B['bibN'][B['bib'][i]]] += p
+        s['expP'] = sum(B['pes'][i] for i in ids if B['rid'][i] == 5 or B['rin'][i] == 5)
+        s['fcu'] = [[B['fN'][k], v] for k, v in sorted(fc.items(), key=lambda x: -x[1])][:8]; s['nfcu'] = len(fc)
+        s['bai'] = [[k, v] for k, v in sorted(bai.items(), key=lambda x: -x[1])][:6]; return s
+    v = lambda x: x or 0
+    st = [r for r in d['plu']['st'] if r[16] <= 60 and r[4] is not None]
+    strong = [r for r in st if v(r[7]) >= 10 or v(r[9]) >= 25 or v(r[8]) >= 30]
+    zones = defaultdict(list)
+    for r in strong: zones[r[2]].append(r)
+    chuva = []; rings = []
+    for m, rs in zones.items():
+        ids = set()
+        for r in rs: ids |= set(near(r[4], r[5])); rings.append([round(r[4], 4), round(r[5], 4), r[1], m, v(r[7]), v(r[8]), v(r[9])])
+        s = summ(ids); s.update(mun=m, est=[r[1] for r in rs], r1=max(v(r[7]) for r in rs), r3=max(v(r[8]) for r in rs), r6=max(v(r[9]) for r in rs), a72=max(v(r[13]) for r in rs))
+        chuva.append(s)
+    chuva.sort(key=lambda s: -s['expP'])
+    byM = defaultdict(list)
+    for i in range(n): byM[B['mun'][i]].append(i)
+    hid = []; geo = []
+    for f in d['mun']['features']:
+        p = f['properties']; mi = MI.get(nrm(p.get('n')).replace("'", ''))
+        if mi is None: continue
+        if p.get('hid') in ('A', 'MA'):
+            s = summ(byM[mi]); hid.append(dict(mun=Mn[mi], niv=p['hid'], rinP=s['rinP'], rinD=s['rinD'], c9=s['c9'], i70=s['i70'], pcd=s['pcd'], nfcu=s['nfcu'], pes=s['pes']))
+        if p.get('geo') in ('A', 'MA'):
+            s = summ(byM[mi]); geo.append(dict(mun=Mn[mi], niv=p['geo'], ridP=s['ridP'], ridD=s['ridD'], c9=s['c9'], i70=s['i70'], pcd=s['pcd'], nfcu=s['nfcu'], pes=s['pes']))
+    hid.sort(key=lambda x: (x['niv'] != 'MA', -x['rinP'])); geo.sort(key=lambda x: (x['niv'] != 'MA', -x['ridP']))
+    zmap = {s['mun']: s for s in chuva}
+    for u in d['obm']['u']:
+        u['imp'] = None
+        for m in u.get('mu', []):
+            if m in zmap: z = zmap[m]; u['imp'] = dict(mun=m, ridP=z['ridP'], rinP=z['rinP'], nfcu=z['nfcu']); break
+    d['impacto'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'), raio=R, chuva=chuva, hid=hid, geo=geo, rings=rings,
+                        tot=dict(expP=sum(s['expP'] for s in chuva), ridP=sum(s['ridP'] for s in chuva), rinP=sum(s['rinP'] for s in chuva),
+                                 nfcu=sum(s['nfcu'] for s in chuva), hidRin=sum(h['rinP'] for h in hid)))
+
+# ------------------------------------------------------------------ textos automáticos
+def br(x, dec=0): return f'{x:.{dec}f}'.replace('.', ',')
+def texts(d):
+    G = NOW.strftime('%Hh%M')
+    st = [s for s in d['plu']['st'] if s[16] <= 60]
+    def top(i):
+        seen = set(); out = []
+        for s in sorted([s for s in st if (s[i] or 0) > 0], key=lambda s: -(s[i] or 0)):
+            if s[2] in seen: continue
+            seen.add(s[2]); out.append(s)
+        return out
+    t1, t3 = top(7), top(8)
+    rios = [s for s in d['stations'] if s.get('now') is not None and s.get('d6') is not None]
+    att = [s for s in rios if s.get('cotas') and s['cotas'][0] and s['now'] >= s['cotas'][0]]
+    sobe = sorted([s for s in rios if (s.get('d6') or 0) >= 30], key=lambda s: -s['d6'])
+    AL = sorted([u for u in d['obm']['u'] if u.get('nv')], key=lambda u: -u['nv'])
+    sir = d['sirenes']['s']; toc = [s for s in sir if s[5] == 'tocando']; atr = [s for s in sir if s[5] == 'atrasada']
+    hidA = sum(1 for f in d['mun']['features'] if f['properties']['hid'] in ('A', 'MA'))
+    it = d.get('_inmet_top')
+    def chuva_txt():
+        if not t1 or (t1[0][7] or 0) < 5: return 'Sem chuva relevante na última hora nos pluviômetros com dado recente.'
+        return 'Última hora: ' + ', '.join(f"{s[2]} {br(s[7])} mm" for s in t1[:5]) + '. Últimas 3 h: ' + ', '.join(f"{s[2]} {br(s[8])} mm" for s in t3[:5]) + '.'
+    def rio_txt():
+        p = []
+        if att: p.append('Acima da cota de atenção: ' + ', '.join(f"{s['name']} ({br(s['now']/100, 2)} m, {'+' if s['d6'] >= 0 else ''}{s['d6']:.0f} cm em 6 h)" for s in att) + '.')
+        if sobe: p.append('Subindo rápido: ' + ', '.join(f"{s['name']} +{s['d6']:.0f} cm em 6 h" for s in sobe[:5]) + '.')
+        return ' '.join(p) or 'Nenhum rio acima da cota de atenção nem subindo rápido.'
+    al_txt = (f"{len(AL)} quartéis em alerta: " + ', '.join(f"{u['d']} (nível {u['nv']})" for u in AL) + '.') if AL else 'Nenhum quartel em alerta.'
+    sir_txt = (f"{len(toc)} sirene(s) tocando: " + ', '.join(f'{s[2]} ({s[4]})' for s in toc) + '.') if toc else f'Nenhuma sirene tocando; {len(atr)} sem comunicação recente.'
+    in_txt = f"INMET: aviso {it[0]} em {it[1]} municípios." if it else 'INMET: sem aviso em vigor.'
+    falhas = [k for k, v in STATUS.items() if not v.startswith('ok')]
+    d['gerado'] = NOW.strftime('%Y-%m-%dT%H:%M:00-03:00'); d['gerado_txt'] = NOW.strftime('%d/%m/%Y às ') + G
+    d['stamp'] = f"<b>{NOW:%d/%m/%Y} · {G}</b><br>Atualização automática<br>{in_txt}"
+    d['lastupd'] = (f'<b>Última atualização automática: {NOW:%d/%m/%Y} às {G}.</b> <span class="src">Coleta a cada 15 minutos. ' +
+                    ' · '.join(f'{k}: {v}' for k, v in STATUS.items()) + ('. <b>Fontes com falha mantêm o último dado obtido.</b>' if falhas else '') + '</span>')
+    d['analise'] = [['Rios.', rio_txt()], ['Chuva medida.', chuva_txt()], ['Avisos.', d['inmet_txt']],
+                    ['Risco CEMADEN-RJ.', f'{hidA} municípios em risco hidrológico alto ou muito alto (dado de {d["cemaden"]["ts"]}).'],
+                    ['Quartéis.', al_txt], ['Sirenes.', sir_txt]]
+    b = d['boletim']; b['n'] = 'automático'; b['titulo'] = 'Boletim automático · ' + NOW.strftime('%d/%m/%Y %Hh%M')
+    b['emitido'] = NOW.strftime('%d/%m/%Y às ') + G; b['dados'] = ' · '.join(f'{k}: {v}' for k, v in STATUS.items())
+    keep = b['secoes'][-1]
+    b['secoes'] = [['1. Síntese', '<ul>' + ''.join(f'<li><b>{a}</b> {t}</li>' for a, t in d['analise']) + '</ul>'],
+                   ['2. Chuva medida', f'<p>{chuva_txt()}</p><p>Nos municípios sem pluviômetro ativo, confirmar com a guarnição.</p>'],
+                   ['3. Rios', f'<p>{rio_txt()}</p>'],
+                   ['4. Previsão', f"<p>{d['inmet_txt']}</p>"],
+                   ['5. Observação', '<p>Texto gerado automaticamente a partir dos dados. A análise do comando e os relatórios em PDF continuam sob demanda.</p>'], keep]
+    d['boletim_wpp'] = (f"*BOLETIM AUTOMÁTICO · {NOW:%d/%m/%Y} {G}*\n\n*RIOS* {rio_txt()}\n\n*CHUVA* {chuva_txt()}\n\n*{in_txt}*\n\n*QUARTÉIS* {al_txt}\n\n*SIRENES* {sir_txt}\n\n"
+                        "_Fontes: CEMADEN, Alerta Rio, ANA, CEMADEN-RJ, INMET, Open-Meteo, sistema de sirenes._")
+
+def main():
+    d = load_base()
+    for fn in (cemaden, alertario, ana, inmet, forecast, sirenes, cemadenrj): fn(d)
+    try: alerts(d); STATUS['quartéis e GRD'] = 'ok'
+    except Exception as e: STATUS['quartéis e GRD'] = 'falhou: ' + str(e)[:100]; log('FAIL alerts', repr(e))
+    try: impact(d); STATUS['impacto'] = 'ok'
+    except Exception as e: STATUS['impacto'] = 'falhou: ' + str(e)[:100]; log('FAIL impact', repr(e))
+    d.pop('_fc', None)
+    texts(d); d.pop('_inmet_top', None)
+    d['fontes'] = STATUS
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    json.dump(d, open(OUT, 'w'), ensure_ascii=False, separators=(',', ':'))
+    log('gravado', OUT, os.path.getsize(OUT), 'bytes'); log(json.dumps(STATUS, ensure_ascii=False, indent=1))
+    if sum(1 for v in STATUS.values() if v.startswith('ok')) < 3: sys.exit('menos de 3 fontes funcionaram')
+
+if __name__ == '__main__': main()

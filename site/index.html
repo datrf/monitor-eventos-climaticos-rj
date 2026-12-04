@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rios do Estado do Rio de Janeiro</title>
+<link rel="stylesheet" href="leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f3f4f6; --panel:#ffffff; --ink:#15202b; --muted:#5d6975; --faint:#8a949e; --line:#e1e4e8; --hover:#f6f7f9;
+  --top:#0e2236; --topInk:#f2f5f8; --topMuted:#9fb1c3;
+  --sea:#d9e5ec; --land:#f4f2ec; --landStroke:#cfcabd; --outer:#e7e4dc; --state:#8a8273;
+  --river:#2a73ad; --riverBg:#86b4d6; --hi:#d9480f; --sch:#2f8f83;
+  --ok:#2b8a57; --att:#d4a514; --alr:#e0701f; --inu:#c92a2a; --nocota:#6b7f8e; --nodata:#a6a39b;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1418; --panel:#161d23; --ink:#e4eaee; --muted:#9aa7b1; --faint:#6f7c86; --line:#28323a; --hover:#1c252c;
+    --top:#0a1824; --topInk:#e9eef2; --topMuted:#8297aa;
+    --sea:#0f1d27; --land:#1e252a; --landStroke:#343d44; --outer:#151a1e; --state:#857f72;
+    --river:#5aa6dc; --riverBg:#3a6b8f; --hi:#ff8a4c; --sch:#55bfb1;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,sans-serif;font-size:13px}
+button{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums}
+
+/* top bar */
+.top{background:var(--top);color:var(--topInk);display:flex;align-items:center;gap:14px;padding:0 16px;height:66px}
+.brand{white-space:nowrap}
+.brand .t{font-size:15px;font-weight:700;letter-spacing:-.01em}
+.brand .s{font-size:11.5px;color:var(--topMuted);margin-top:1px}
+.kpis{display:flex;gap:10px;margin-left:auto}
+.kgrp{border-left:1px solid rgba(255,255,255,.18);padding-left:6px}
+.kh{white-space:nowrap;font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--topMuted);padding:0 12px;opacity:.85}
+.kr{display:flex}
+.kpi{padding:3px 9px;min-width:0}
+.kpi:first-child{border-left:none}
+.kpi .v{font-size:18px;font-weight:700;line-height:1.1;display:flex;align-items:center;gap:6px}
+.kpi .v i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.kpi .l{white-space:nowrap;font-size:10px;color:var(--topMuted);text-transform:uppercase;letter-spacing:.05em}
+.stamp{margin-left:0;white-space:nowrap;font-size:11px;color:var(--topMuted);text-align:right;line-height:1.4;padding-left:16px;border-left:1px solid rgba(255,255,255,.12)}
+.stamp b{color:var(--topInk);font-weight:600}
+
+/* layout */
+.app{display:grid;grid-template-columns:420px 1fr;height:calc(100vh - 66px)}
+aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;border-bottom:1px solid var(--line);padding:0 8px}
+.tab{background:none;border:none;padding:12px 7px 10px;cursor:pointer;color:var(--muted);font-weight:600;font-size:12.5px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.on{color:var(--ink);border-bottom-color:var(--hi)}
+.view{overflow:auto;flex:1;min-height:0;display:none}
+.view.on{display:block}
+.secth{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--faint);font-weight:600;padding:14px 16px 6px}
+
+/* stations table */
+table{width:100%;border-collapse:collapse}
+th{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--faint);font-weight:600;text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:1}
+th.r,td.r{text-align:right}
+td{white-space:nowrap;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr.row{cursor:pointer}
+tr.row:hover td{background:var(--hover)}
+tr.row.sel td{background:color-mix(in srgb,var(--hi) 10%,transparent)}
+td:first-child,th:first-child{padding-left:16px}
+td:last-child,th:last-child{padding-right:16px}
+#v-st td:first-child{white-space:normal}
+.sn{font-weight:600}
+.sr{font-size:11.5px;color:var(--muted);white-space:normal}
+.x24{font-size:10.5px;color:var(--muted);font-weight:400;margin-top:2px;padding-left:16px}
+.sd{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:7px;vertical-align:1px}
+.up{color:var(--inu)} .dn{color:var(--river)} .eq{color:var(--muted)}
+.bar{height:5px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:4px;width:64px;margin-left:auto}
+.bar>div{height:100%}
+
+/* rivers */
+.rv{display:flex;align-items:center;gap:10px;padding:8px 16px;cursor:pointer}
+.rv:hover{background:var(--hover)}
+.rv.sel{background:color-mix(in srgb,var(--hi) 10%,transparent)}
+.sw{width:20px;height:3px;border-radius:2px;background:var(--river);flex:none}
+.sw.sch{background:repeating-linear-gradient(90deg,var(--sch) 0 5px,transparent 5px 8px)}
+.rv .k{margin-left:auto;color:var(--muted);font-size:12px}
+.search{padding:12px 16px 4px}
+.search input{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+
+/* detail */
+.detail{display:none;flex:1;overflow:auto;min-height:0}
+.detail.on{display:block}
+.back{display:flex;align-items:center;gap:6px;background:none;border:none;border-bottom:1px solid var(--line);width:100%;text-align:left;padding:11px 16px;cursor:pointer;color:var(--muted);font-weight:600;font-size:12px}
+.back:hover{color:var(--ink)}
+.dh{padding:16px 16px 4px}
+.dh .ey{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;font-weight:600}
+.dh h2{margin:3px 0 2px;font-size:19px;letter-spacing:-.01em}
+.dh .sub{color:var(--muted);font-size:12px}
+.pill{display:inline-block;color:#fff;font-size:11px;padding:2px 9px;border-radius:3px;font-weight:600;letter-spacing:.02em}
+.hero{display:flex;align-items:flex-end;gap:16px;padding:10px 16px 4px}
+.hero .big{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.hero .unit{font-size:14px;color:var(--muted);font-weight:500}
+.hero .tr{font-size:13px;font-weight:600;padding-bottom:4px}
+.gauge{margin:12px 16px 2px;position:relative}
+.gtrack{display:flex;height:10px;border-radius:2px;overflow:hidden}
+.gtrack div{height:100%}
+.gmark{position:absolute;top:-4px;width:2px;height:18px;background:var(--ink);box-shadow:0 0 0 2px var(--panel)}
+.gticks{position:relative;height:30px;font-size:10.5px;color:var(--muted)}
+.gticks span{position:absolute;top:4px;transform:translateX(-50%);white-space:nowrap;text-align:center;line-height:1.25}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:12px 0 0}
+.cell{padding:10px 16px;border-right:1px solid var(--line)}
+.cell:last-child{border-right:none}
+.cell .l{font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+.cell .v{font-size:15px;font-weight:600;margin-top:2px}
+.blk{padding:12px 16px;border-bottom:1px solid var(--line)}
+.blk h3{margin:0 0 7px;font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--faint);font-weight:600}
+.blk p{margin:0;line-height:1.55;color:var(--ink)}
+.tags{display:flex;flex-wrap:wrap;gap:5px}
+.dh h2 .sd{vertical-align:2px}
+.tag{border:1px solid var(--line);border-radius:3px;padding:2px 7px;font-size:12px;background:var(--bg)}
+.note{font-size:11.5px;color:var(--muted);line-height:1.5}
+.mini{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);cursor:pointer}
+.mini:first-of-type{border-top:none}
+.mini .m{margin-left:auto;text-align:right}
+.spark{display:block;width:100%;height:70px}
+.spark text{font-size:10px;fill:var(--muted);font-family:Inter,system-ui,sans-serif}
+
+/* methodology */
+.doc{padding:4px 16px 20px;line-height:1.55}
+.doc h4{margin:16px 0 6px;font-size:12px}
+.doc ul{margin:4px 0;padding-left:18px}
+.doc a{color:var(--river)}
+.crit{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin:6px 0}
+
+/* map */
+#map{height:100%;background:var(--sea)}
+.leaflet-container{font-family:Inter,system-ui,sans-serif;background:var(--sea)}
+.tt{background:var(--panel);color:var(--ink);border:1px solid var(--line);box-shadow:0 2px 8px rgba(0,0,0,.12);font-size:12px;line-height:1.35;padding:5px 9px;border-radius:4px}
+.leaflet-tooltip.tt{white-space:normal;width:max-content;max-width:280px;overflow-wrap:break-word;pointer-events:none}
+.tt .sub{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+@media (max-width:860px){.leaflet-tooltip.tt{max-width:220px;font-size:11px}}
+.tt:before{display:none}
+.stlabel{color:var(--faint);font-size:10.5px;letter-spacing:.2em;text-align:center;font-weight:600;white-space:nowrap}
+.mk{background:none;border:none}
+.mkc{width:18px;height:18px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);color:#fff;font-size:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;line-height:1}
+.mkc.sel{outline:3px solid var(--hi);outline-offset:1px}
+.mkl{position:absolute;left:22px;top:1px;white-space:nowrap;font-size:11px;font-weight:600;color:var(--ink);text-shadow:0 0 3px var(--panel),0 0 3px var(--panel),0 0 3px var(--panel);display:none;pointer-events:none}
+.show-labels .mkl{display:block}
+.legend{background:var(--panel);color:var(--ink);padding:10px 12px;border-radius:6px;font-size:11.5px;line-height:1.75;box-shadow:0 1px 6px rgba(0,0,0,.15);border:1px solid var(--line)}
+.legend h5{margin:0 0 2px;font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--faint)}
+.legend .row{display:flex;align-items:center;gap:8px}
+.legend .ln{width:22px;border-top:3px solid var(--river)}
+.legend .ln.sch{border-top-style:dashed;border-color:var(--sch)}
+.legend .ln.bg{border-top:1.5px solid var(--riverBg)}
+.legend .dt{width:10px;height:10px;border-radius:50%;display:inline-block}
+.legend label{display:flex;gap:6px;align-items:center;cursor:pointer;margin-top:4px;color:var(--muted)}
+.legend .hd{display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+.legend.min .bd{display:none}
+.mode{background:var(--panel);border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 6px rgba(0,0,0,.15);padding:4px;display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.mode span{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:600;padding:0 8px}
+.mode button{border:none;background:none;padding:6px 10px;border-radius:4px;cursor:pointer;font-size:12px;font-weight:600;color:var(--muted)}
+.mode button.on{background:var(--top);color:var(--topInk)}
+.mode button:not(.on):hover{background:var(--hover)}
+.rb{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:3px;color:#fff;letter-spacing:.02em;white-space:nowrap}
+.rb.B{color:#3a3200}
+.rcard{border:1px solid var(--line);border-left:4px solid;border-radius:4px;padding:10px 12px;margin-bottom:8px}
+.rcard .h{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-weight:600}
+.rmk{background:none;border:none}
+.rmk div{border-radius:50%;opacity:.82;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+#v-ch td{white-space:nowrap}
+#v-ch td.r,#v-ch th.r{padding-left:5px;padding-right:5px;font-size:12px}
+#v-ch td:first-child{white-space:normal}
+#v-ch td:last-child,#v-ch th:last-child{padding-right:12px}
+.rgh td{background:var(--bg);font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink);padding-top:10px!important}
+.rgh td span{font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)}
+.cmp td,.cmp th{padding-left:4px!important;padding-right:4px!important;font-size:12px}
+.cmp td:first-child,.cmp th:first-child{padding-left:16px!important}
+#v-ch th{white-space:nowrap}
+#v-ch table.fc td.r,#v-ch table.fc th.r{padding-left:3px!important;padding-right:3px!important;font-size:11px}#v-ch table.fc th{letter-spacing:0}
+@media (max-width:1200px){#v-ch table.fc td.r,#v-ch table.fc th.r{font-size:10.5px;padding-left:2px!important;padding-right:2px!important}#v-ch td.r,#v-ch th.r{padding-left:3px!important;padding-right:3px!important;font-size:11px}#v-ch td:first-child,#v-ch th:first-child{padding-left:10px!important}}
+.upd{position:relative}
+.upd>button{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.1);color:var(--topInk);border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:7px 12px;font-weight:600;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.upd>button:hover{background:rgba(255,255,255,.18)}
+.upd .ic{display:inline-block;font-size:14px}
+.spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+.updpop{position:absolute;right:0;top:calc(100% + 8px);width:340px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:14px;z-index:2000;font-size:12.5px;line-height:1.5}
+.updpop p{margin:6px 0}
+.updpop .pq{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:8px;font-size:11.5px;color:var(--muted);margin:8px 0;user-select:all}
+.updpop button{background:var(--top);color:var(--topInk);border:none;border-radius:4px;padding:6px 12px;font-weight:600;cursor:pointer}
+.newbar{background:#e8c547;color:#2a2200;text-align:center;padding:7px;font-weight:600;font-size:13px}
+.newbar button{margin-left:8px;background:#2a2200;color:#fff;border:none;border-radius:4px;padding:4px 10px;cursor:pointer;font-weight:600}
+.lyr{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,.18);width:290px;font-size:12px;max-height:calc(100vh - 160px);display:flex;flex-direction:column}
+.lyr .lh{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--line);font-size:12.5px}
+.lyr.min .lh{border-bottom:none}.lyr.min .lb{display:none}.lyr.min{width:auto}
+.lyr .tg{color:var(--faint)}.lyr.min .tg{transform:rotate(-90deg)}
+.lyr .lb{overflow-y:auto;padding:4px 0 8px}
+.lyr .lg{padding:6px 12px 4px;border-bottom:1px solid var(--line)}
+.lyr .lgh{display:flex;justify-content:space-between;font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--faint);font-weight:700;margin-bottom:3px}
+.lyr .lgh a{text-transform:none;letter-spacing:0;font-weight:500;color:var(--river);cursor:pointer}
+.lyr label{display:flex;align-items:center;gap:7px;padding:3px 0;cursor:pointer;line-height:1.3}
+.lyr label.dim{color:var(--faint)}
+.bolh h2{font-size:17px}.bolh .ey{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--hi);font-weight:700}
+.btn2{font:inherit;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--ink);cursor:pointer;text-decoration:none}
+.btn2:hover{background:var(--hover)}
+.vchip{display:inline-block;font-size:10.5px;font-weight:700;color:#fff;padding:2px 7px;border-radius:3px;margin-left:6px}
+.vq{width:100%;box-sizing:border-box;font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--ink);margin:6px 0}
+.vhead{margin:6px 0}.vcard{border:1px solid var(--line);border-radius:4px;padding:7px 9px;margin:6px 0}.vcard .h{display:flex;justify-content:space-between;gap:8px;font-size:12.5px}.vcard .h span{color:var(--muted)}
+.vreg{margin:8px 0}.vrh{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:700;margin-bottom:3px}
+.vms{display:flex;flex-wrap:wrap;gap:4px}.vm{font:inherit;font-size:11.5px;padding:2px 7px;border:1px solid var(--line);border-radius:3px;background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:4px}
+.vm i,.vleg i{display:inline-block;width:9px;height:9px;border-radius:2px}.vm .num{color:var(--muted);font-size:10.5px}
+.vleg{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--muted);margin-bottom:4px}.vleg span{display:inline-flex;align-items:center;gap:4px}
+#v-bo .blk ul{margin:4px 0 0;padding-left:18px}#v-bo .blk li{margin:2px 0}
+.qmk .tk{display:block;color:#b3261e;filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff)}
+.qmk.q0 .tk{color:#6d2a26;opacity:.9}.qmk.qw .tk{color:#8d86ad}.qmk.q1 .tk{color:#e09a00;filter:drop-shadow(0 0 0 #000) drop-shadow(0 0 2px #7a5a00)}
+.qmk.q2 .tk{color:#e00000;animation:qp 1.2s infinite}.qmk.qe .tk{color:#3b2f6b}
+@keyframes qp{50%{filter:drop-shadow(0 0 6px rgba(224,0,0,.9))}}
+.qmk .gb{position:absolute;left:14px;top:-7px;font-size:7.5px;line-height:1;padding:1px 2px;background:#1d3557;color:#fff;border-radius:2px;font-weight:800}
+.tk.sw1{display:inline-flex;color:#b3261e}.tk.sw1 svg{width:18px;height:12px}.tk.sw1.e{color:#3b2f6b}
+.qlbl span{position:absolute;left:13px;top:2px;white-space:nowrap;font-size:10px;font-weight:700;color:#3b2f6b;text-shadow:0 0 3px #fff,0 0 3px #fff}
+.qsw{display:inline-block;width:9px;height:9px;background:#3b2f6b;transform:rotate(45deg)}.qsw.e{background:#fff;border:1.5px solid #3b2f6b}
+.qdot{display:inline-block;width:9px;height:9px;transform:rotate(45deg);margin-right:6px}.qdot.q2{background:#c92a2a}.qdot.q1{background:#e0a100}
+.qt td{white-space:normal!important;vertical-align:top;font-size:11.5px}.qrow{cursor:pointer}.qrow:hover td{background:var(--hover)}
+.lyr .pper{display:flex;gap:3px;padding:2px 0 3px 29px}
+.lyr .pper button{font:inherit;font-size:10.5px;padding:2px 6px;border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:3px;cursor:pointer}
+.lyr .pper button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.lyr .pscale{display:flex;flex-wrap:wrap;gap:2px 7px;padding:0 0 5px 29px;font-size:10px;color:var(--muted)}
+.lyr .pscale i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;vertical-align:-1px}
+.lyr .pscale .u{color:var(--faint)}
+.ptt{margin:3px 0;border-collapse:collapse}.ptt td{padding:0 5px 0 0;border:none;font-size:11px;white-space:nowrap}.ptt td.g{padding-left:10px;color:var(--muted)}
+tr.prow{cursor:pointer}tr.prow:hover td{background:var(--hover)}
+.lyr .sw{width:22px;display:inline-flex;justify-content:center;align-items:center;flex:none}
+.lyr .sw .ln{display:block;width:20px;height:0}
+.lyr .sw .sq{display:block;width:13px;height:11px;border-radius:2px;color:#fff;font-size:8px;font-style:normal;text-align:center;line-height:11px;font-weight:700}
+.lyr .sw .dt{display:block;width:10px;height:10px;border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 0 1px var(--line)}
+.lyr .sw .tx{text-decoration:none;font-style:normal;font-size:10.5px;font-weight:700;color:var(--muted)}
+.lyr .z{margin-left:auto;font-size:10px;color:var(--faint);white-space:nowrap}
+.lyr .op{display:flex;align-items:center;gap:8px;color:var(--muted);padding:4px 0 2px}.lyr .op input{flex:1}
+.lyr .lp{display:flex;gap:6px;padding:8px 12px 2px}
+.lyr .lp button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:4px;padding:5px 0;cursor:pointer;font-weight:600;font-size:11.5px;color:var(--ink)}
+.lyr .lp button:hover{background:var(--hover)}
+.stlbl-off .mkl{display:none!important}
+.mkc.se{width:14px;height:14px;margin:2px;border-style:dashed;font-size:7px}
+.rvl{background:none;border:none;text-align:center;font-size:11px;font-style:italic;font-weight:600;color:var(--river);white-space:nowrap;pointer-events:none;text-shadow:0 0 3px var(--land),0 0 3px var(--land),0 0 3px var(--land)}
+.munl{background:none;border:none;text-align:center;font-size:10.5px;color:var(--muted);font-weight:500;white-space:nowrap;pointer-events:none;text-shadow:0 0 3px var(--land),0 0 3px var(--land),0 0 2px var(--land)}
+.rhl{background:none;border:none;text-align:center;cursor:pointer}
+.rhl b{display:block;font-size:11px;letter-spacing:.06em;color:var(--ink);opacity:.75;text-shadow:0 0 3px var(--land),0 0 3px var(--land),0 0 3px var(--land)}
+.rhl span{display:block;font-size:10px;color:var(--muted);white-space:nowrap;text-shadow:0 0 3px var(--land),0 0 3px var(--land)}
+.rhh{display:flex;align-items:center;gap:8px;padding:10px 16px 6px;cursor:pointer;border-top:1px solid var(--line)}
+.rhh:hover{background:var(--hover)}
+.rhh .sq{width:12px;height:12px;border-radius:2px;flex:none}
+.rhh .nm{font-weight:700;font-size:12.5px}
+.rhh .ar{margin-left:auto;font-size:11.5px;color:var(--muted)}
+.rv.l1{padding-left:34px}.rv.l2{padding-left:52px}.rv.l3{padding-left:70px}
+.rv .tw{color:var(--faint);margin-right:-4px;font-size:11px}
+.rv.empty{color:var(--faint);cursor:default;font-size:12px}
+.lnk{color:var(--river);cursor:pointer;text-decoration:none;border-bottom:1px dotted currentColor}
+.tag.rh{border-left:4px solid}
+.legend .rq{width:12px;height:10px;border-radius:2px;display:inline-block;opacity:.8}
+.legend .two{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
+.leaflet-control-zoom a,.leaflet-control-scale-line{background:var(--panel)!important;color:var(--ink)!important;border-color:var(--line)!important}
+
+@media (max-width:860px){
+  .kpis>.kgrp:first-child{margin-left:0}
+  .top{height:auto;flex-wrap:wrap;padding:10px 14px;gap:8px}
+  .kpis{margin-left:0;flex-wrap:wrap}
+  .kpi{min-width:0;padding:3px 10px}
+  .stamp{border:none;padding:0;text-align:left}
+  .app{grid-template-columns:1fr;grid-template-rows:50vh auto;height:auto}
+  #map{order:1;height:50vh}
+  aside{order:2;border-right:none;border-top:1px solid var(--line);min-height:60vh}
+  .legend{display:none}
+}
+
+/* ---- layout responsivo ---- */
+body{display:flex;flex-direction:column;height:100vh}
+.top,.newbar,.lastupd{flex:none}
+.lastupd{background:#fff4d6;border-bottom:1px solid #e8d49a;color:#4a3b10;font-size:12px;padding:5px 16px;line-height:1.45}
+.lastupd b{color:#2b2205}
+.lastupd .src{color:#6b5a28}
+.app{flex:1 1 auto;min-height:0;height:auto!important}
+html,body{overflow-x:hidden}
+.tabs{overflow-x:auto;scrollbar-width:none;white-space:nowrap;flex:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{white-space:nowrap;flex:none}
+.view,.detail{overflow-x:auto}
+.brand,.stamp,.upd{flex:none}
+.kpis{flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
+.kpis>.kgrp:first-child{margin-left:auto}
+.kpis::-webkit-scrollbar{display:none}
+.kgrp{flex:none}
+.legend{max-height:calc(100vh - 190px);overflow-y:auto}
+
+@media (max-width:1380px){
+  .stamp{display:none}
+  .kpi .v{font-size:16px}
+}
+@media (max-width:1200px){
+  .app{grid-template-columns:360px 1fr}
+  .mode{max-width:calc(100vw - 440px)}
+  .mode span{display:none}
+  .kh{display:none}
+  .kgrp{padding-left:2px}
+  .brand .s{display:none}
+}
+@media (max-width:1200px){
+  .tab{padding:12px 7px 10px;font-size:12px}
+  #v-st td,#v-st th,#v-mu td,#v-mu th,#v-ch td,#v-ch th{padding-left:4px;padding-right:4px;font-size:12px}
+  #v-st td:first-child,#v-st th:first-child,#v-mu td:first-child,#v-mu th:first-child,#v-ch td:first-child,#v-ch th:first-child{padding-left:12px}
+  #v-st td:last-child,#v-st th:last-child,#v-mu td:last-child,#v-mu th:last-child,#v-ch td:last-child,#v-ch th:last-child{padding-right:10px}
+  .bar{width:44px}
+  .sn{font-size:12.5px}
+  .rb{font-size:10px;padding:2px 5px}
+}
+@media (max-width:1200px){
+  #v-st td:first-child,#v-mu td:first-child,#v-ch td:first-child{white-space:normal}
+  .lowp{display:none}
+}
+@media (max-width:1100px){ .bar{display:none} }
+@media (max-width:1000px){
+  .app{grid-template-columns:340px 1fr}
+  .top{display:grid;grid-template-columns:1fr auto;gap:6px 10px;padding:8px 14px;height:auto}
+  .kpis{grid-column:1 / -1;order:3}
+  .kpis>.kgrp:first-child{margin-left:0}
+  .upd{order:2}
+  .lowp{display:block}
+  .kh{display:block;padding:0 6px}
+  .app{height:calc(100vh - 118px)}
+  .app{grid-template-columns:320px 1fr}
+  .mode{max-width:calc(100vw - 400px)}
+  .mode button{padding:5px 7px;font-size:11.5px}
+  .kpi{padding:2px 6px}
+  .kpi .l{font-size:9px}
+}
+@media (max-height:760px){ .legend:not(.touched){} }
+@media (max-width:860px){
+  .top{display:grid;grid-template-columns:1fr auto;gap:8px;padding:10px 12px}
+  .brand .s{display:block}
+  .kpis{grid-column:1 / -1;order:3;justify-content:flex-start}
+  .kh{display:block;padding:0 6px}
+  .upd{order:2}
+  .app{grid-template-columns:1fr}
+  .mode{max-width:calc(100vw - 70px)}
+  .updpop{width:min(340px,calc(100vw - 24px))}
+  body{height:auto;display:block}
+  .kpi{padding:2px 5px}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="t">Monitoramento Hidrológico · RJ</div>
+    <div class="s">Rios, bacias e risco por município</div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="stamp" id="stamp"></div>
+  <div class="upd"><button id="updBtn" type="button" title="Buscar a versão mais recente dos dados publicados"><span class="ic">⟳</span> Atualizar</button>
+    <div class="updpop" id="updPop" hidden></div></div>
+</header>
+<div class="lastupd" id="lastUpd"></div>
+<div class="newbar" id="newBar" hidden>Há dados mais novos publicados. <button type="button" onclick="location.reload()">Carregar agora</button></div>
+<div class="app">
+  <aside>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-v="v-st">Estações</button>
+      <button class="tab" data-v="v-bo">Boletim</button><button class="tab" data-v="v-imp">Impacto</button><button class="tab" data-v="v-ch">Chuva</button>
+      <button class="tab" data-v="v-mu">Municípios</button>
+      <button class="tab" data-v="v-rv">Bacias</button>
+      <button class="tab" data-v="v-doc">Fontes</button>
+    </div>
+    <div class="view on" id="v-st"></div>
+    <div class="view" id="v-rv"></div>
+    <div class="view" id="v-bo"></div><div class="view" id="v-imp"></div><div class="view" id="v-ch"></div>
+    <div class="view" id="v-mu"></div>
+    <div class="view" id="v-doc"></div>
+    <div class="detail" id="detail"></div>
+  </aside>
+  <div id="map"></div>
+</div>
+<script src="leaflet.js"></script>
+<script src="risk/risk.js"></script>
+<script src="risk/tools.js"></script>
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = new Intl.NumberFormat('pt-BR');
+const $ = id => document.getElementById(id);
+const M = v => v == null ? '—' : (v/100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const CM = v => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v)) + ' cm';
+
+const ST = {
+  inundacao:{c:'--inu', t:'Inundação'}, alerta:{c:'--alr', t:'Alerta'}, atencao:{c:'--att', t:'Atenção'},
+  normal:{c:'--ok', t:'Normalidade'}, semcota:{c:'--nocota', t:'Sem cota de referência'}, semdado:{c:'--nodata', t:'Sem dados'}
+};
+const RANK = ['semdado','semcota','normal','atencao','alerta','inundacao'];
+const TR = {sub:{s:'▲', t:'Em elevação', k:'up'}, desc:{s:'▼', t:'Em descida', k:'dn'}, est:{s:'■', t:'Estável', k:'eq'}};
+const col = k => css(ST[k].c);
+
+const map = L.map('map', {zoomControl:true, attributionControl:false, minZoom:7, maxZoom:13, zoomSnap:.25});
+['mun:300','bg:400','lbl:410','riv:420','st:460'].forEach(p => { const [n,z] = p.split(':'); map.createPane(n).style.zIndex = z; });
+L.control.scale({imperial:false, position:'bottomleft'}).addTo(map);
+map.on('zoomend', () => map.getContainer().classList.toggle('show-labels', map.getZoom() >= 8.75));
+
+let D, rivers = {}, markers = {}, selRiver = null, selStation = null, selRH = null, rhLayers = {}, bgLines = [], munFeats = [];
+const RHC = {I:'#5f9ec7',II:'#c9a24f',III:'#6fae74',IV:'#a883c9',V:'#d47d7d',VI:'#4fb3a8',VII:'#d8b545',VIII:'#7f8fd6',IX:'#d9905e'};
+const RHORD = ['I','II','III','IV','V','VI','VII','VIII','IX'];
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+const REG = {"Metropolitana": ["Rio de Janeiro", "Belford Roxo", "Duque de Caxias", "Guapimirim", "Itaboraí", "Japeri", "Magé", "Maricá", "Mesquita", "Nilópolis", "Niterói", "Nova Iguaçu", "Paracambi", "Queimados", "São Gonçalo", "São João de Meriti", "Seropédica", "Tanguá", "Itaguaí", "Cachoeiras de Macacu", "Rio Bonito"], "Costa Verde": ["Angra dos Reis", "Mangaratiba", "Paraty"], "Serrana": ["Bom Jardim", "Cantagalo", "Carmo", "Cordeiro", "Duas Barras", "Macuco", "Nova Friburgo", "Petrópolis", "Santa Maria Madalena", "São José do Vale do Rio Preto", "São Sebastião do Alto", "Sumidouro", "Teresópolis", "Trajano de Moraes"], "Centro-Sul": ["Areal", "Comendador Levy Gasparian", "Engenheiro Paulo de Frontin", "Mendes", "Miguel Pereira", "Paraíba do Sul", "Paty do Alferes", "Sapucaia", "Três Rios", "Vassouras"], "Médio Paraíba": ["Barra do Piraí", "Barra Mansa", "Itatiaia", "Pinheiral", "Piraí", "Porto Real", "Quatis", "Resende", "Rio Claro", "Rio das Flores", "Valença", "Volta Redonda"], "Noroeste": ["Aperibé", "Bom Jesus do Itabapoana", "Cambuci", "Italva", "Itaocara", "Itaperuna", "Laje do Muriaé", "Miracema", "Natividade", "Porciúncula", "Santo Antônio de Pádua", "São José de Ubá", "Varre-Sai"], "Norte": ["Campos dos Goytacazes", "Carapebus", "Cardoso Moreira", "Conceição de Macabu", "Macaé", "Quissamã", "São Fidélis", "São Francisco de Itabapoana", "São João da Barra"], "Baixadas Litorâneas": ["Araruama", "Armação dos Búzios", "Arraial do Cabo", "Cabo Frio", "Casimiro de Abreu", "Iguaba Grande", "Rio das Ostras", "São Pedro da Aldeia", "Saquarema", "Silva Jardim"]};
+const RISK = {MB:{t:'Muito baixo',c:'#28a745'}, B:{t:'Baixo',c:'#f2d40f'}, M:{t:'Moderado',c:'#fd7e14'}, A:{t:'Alto',c:'#dc3545'}, MA:{t:'Muito alto',c:'#6f42c1'}};
+const RORD = ['MB','B','M','A','MA'];
+const RDESC = {
+  MB:'Pequenos empoçamentos nas vias; sem previsão de variação no nível dos rios.',
+  B:'Lâmina d’água nas vias abaixo de 0,15 m, alagamentos pontuais e baixa possibilidade de elevação dos rios.',
+  M:'Lâmina d’água de 0,15 a 0,30 m, vários pontos de alagamento e elevação dos rios acima do normal. Recomendação: manter alguém vigiando a subida das águas, inclusive à noite.',
+  A:'Nível entre Moderado e Muito alto. O texto descritivo deste nível no painel do CEMADEN-RJ está igual ao do nível Baixo; confirme a orientação no próprio painel.',
+  MA:'Lâmina d’água acima de 0,40 m, alta possibilidade de enxurradas por subida súbita dos rios, inundação de comunidades em área de risco e isolamento de bairros baixos. Recomendação: buscar locais altos e afastados do rio.'
+};
+let mode = 'hid', selMun = null, munLayers = {}, fillOp = 0.7;
+const LY = {};      // id -> {layer, on, minZoom}
+const LDEF = [
+  ['Base', [['base','Continente, estados vizinhos e oceano',true]]],
+  ['Limites', [['munl','Limites municipais',true],['munn','Nomes dos municípios',true,8.5],['rhl','Limites das regiões hidrográficas',true],['rhn','Nomes das regiões hidrográficas',false,7.4]]],
+  ['Hidrografia', [['rvm','Rios principais (traçado modelado)',true],['rvc','Rios costeiros (esquemático)',true],['rvb','Afluentes sem nome',true],['rvn','Nomes dos rios',false,8]]],
+  ['Quartéis CBMERJ', [['obm','Quartéis com área de atuação',true],['obmn','Nomes dos quartéis',false,9],['obma','Áreas de atuação (quartel mais próximo)',false],['obme','Unidades especializadas (CBA VIII e X)',true]]],
+  ['Saúde', [['hosp','Hospitais (CNES · leitos e UTI)',false],['upa','Pronto atendimento e UPA 24 h',false]]],
+  ['Risco e impacto', [['imp','Área de impacto (5 km dos pluviômetros com chuva forte)',true],['fcu','Favelas e comunidades urbanas (IBGE)',false,10]]],
+  ['Monitoramento', [['st','Estações de nível · rede básica ANA/SGB',true],['stse','Réguas a jusante de usinas (setor elétrico)',true],['stn','Nomes das estações',true,8.75],['plu','Chuva medida · pluviômetros CEMADEN',true],['sir','Sirenes de alerta (CEMADEN-RJ)',true],['rain','Chuva prevista (Open-Meteo)',false],['wg','Windguru (capital)',false]]],
+];
+const LSTORE = 'hidro_layers_v1';
+let lsaved = {}; try { lsaved = JSON.parse(localStorage.getItem(LSTORE) || '{}'); } catch(e) {}
+function saveLayers(){ try { localStorage.setItem(LSTORE, JSON.stringify({on:Object.fromEntries(Object.entries(LY).map(([k,v]) => [k, v.on])), mode, fillOp})); } catch(e) {} }
+function regLayer(id, layer){ const d = LDEF.flatMap(g => g[1]).find(x => x[0] === id); const on = lsaved.on && id in lsaved.on ? lsaved.on[id] : d[2]; LY[id] = {layer, on, minZoom:d[3] || 0}; }
+function applyLayer(id){
+  const o = LY[id]; if (!o) return;
+  const vis = o.on && map.getZoom() >= o.minZoom;
+  if (o.layer === 'stn') map.getContainer().classList.toggle('stlbl-off', !vis);
+  else vis ? o.layer.addTo(map) : o.layer.remove();
+  const cb = document.querySelector(`.lyr input[data-id="${id}"]`); if (cb) { cb.checked = o.on; cb.closest('label').classList.toggle('dim', o.on && !vis); }
+}
+function setLayer(id, on){ LY[id].on = on; applyLayer(id); saveLayers(); }
+
+const munProps = n => D.mun.features.find(f => f.properties.n === n).properties;
+// ---------- vínculo chuva x ocorrência ----------
+const VC = {forte:{t:'Chuva forte confirmada',c:'#c92a2a'}, conf:{t:'Chuva confirmada',c:'#e0701f'}, fraca:{t:'Chuva fraca',c:'#d4a514'}, seca:{t:'Sem chuva (6 h)',c:'#8fb9a8'}, sd:{t:'Sem pluviômetro',c:'#c8c3ba'}};
+const VORD = ['forte','conf','fraca','seca','sd'];
+const VCACHE = {};
+function vin(m){
+  if (VCACHE[m]) return VCACHE[m];
+  const ss = D.plu ? D.plu.st.filter(s => s[2] === m && s[16] <= 120) : [];
+  const mx = i => ss.length ? Math.max(...ss.map(s => s[i] ?? 0)) : null;
+  const h1 = mx(7), h3 = mx(8), h6 = mx(9), h24 = mx(11), h72 = mx(13), h96 = mx(14);
+  const rs = D.stations.filter(s => s.mun.startsWith(m + ' (') || s.down.includes(m));
+  const ana = D.stations.filter(s => s.mun.startsWith(m + ' (') && s.rain24 != null).map(s => s.rain24);
+  let k = 'sd';
+  if (ss.length) k = h1 >= 10 || h6 >= 25 ? 'forte' : h6 >= 5 ? 'conf' : h6 >= 1 ? 'fraca' : 'seca';
+  const pr = munProps(m);
+  const alag = {forte:['Compatível, alta confiança','Chuva intensa medida no município nas últimas horas.'], conf:['Compatível','Chuva medida suficiente para alagamento em pontos críticos de drenagem.'], fraca:['Fraca sustentação pela chuva local','Pouca chuva medida; verificar cheia de rio, maré, obstrução de drenagem ou rede de água.'], seca:['Não sustentado pela chuva local','Pluviômetros ativos sem chuva em 6 h; verificar rio vindo de montante, maré ou causa não meteorológica.'], sd:['Sem confirmação instrumental','Município sem pluviômetro ativo; usar relato da guarnição, municípios vizinhos e radar.']}[k];
+  const desl = !ss.length ? ['Sem confirmação instrumental','Sem pluviômetro ativo; considerar o risco de deslizamento do CEMADEN-RJ (' + RISK[pr.geo].t.toLowerCase() + ').']
+    : h72 >= 80 || h24 >= 50 ? ['Compatível, solo saturado', `Acumulado alto: ${fmm(h24)} mm em 24 h e ${fmm(h72)} mm em 72 h. Deslizamento pode ocorrer mesmo após a chuva parar.`]
+    : h72 >= 40 || h6 >= 25 ? ['Compatível', `Solo úmido: ${fmm(h72)} mm em 72 h${h6 >= 25 ? ' e chuva forte recente' : ''}.`]
+    : ['Pouca sustentação pela chuva', `Acumulado baixo (${fmm(h72)} mm em 72 h); verificar outra causa (corte de talude, vazamento, obra).`];
+  const bad = rs.filter(s => ['atencao','alerta','inundacao'].includes(s.status)), up = rs.filter(s => s.trend === 'sub');
+  const inund = bad.length ? ['Compatível com cheia do rio', bad.map(s => `${s.name} ${M(s.now)} m (${STXT[s.status] || s.status})`).join('; ') + '.']
+    : up.length ? ['Possível, rio subindo', up.map(s => `${s.name} ${CM(s.d6)} em 6 h`).join('; ') + '.']
+    : pr.hid === 'A' || pr.hid === 'MA' ? ['Possível', 'Rios das estações sem cota de atenção, mas o CEMADEN-RJ indica risco hidrológico ' + RISK[pr.hid].t.toLowerCase() + '.']
+    : ['Pouca sustentação', 'Nenhuma estação de rio do painel em atenção ou subindo para este município.'];
+  return VCACHE[m] = {m, k, n:ss.length, h1, h3, h6, h24, h72, h96, ss, ana, alag, desl, inund, pr};
+}
+const STXT = {atencao:'atenção', alerta:'alerta', inundacao:'inundação', normal:'normal'};
+function munStyle(f){
+  const p = f.properties, line = dark ? '#0f1418' : '#ffffff';
+  if (mode === 'hid' || mode === 'geo') return {stroke:false, color:line, weight:0, fillColor:RISK[mode === 'hid' ? p.hid : p.geo].c, fillOpacity:fillOp};
+  if (mode === 'vin') return {stroke:false, color:line, weight:0, fillColor:VC[vin(p.n).k].c, fillOpacity:fillOp};
+  return {stroke:false, weight:0, fillColor:'#000', fillOpacity:0};
+}
+function munTip(p){
+  const rhs = [...p.rh.t, ...p.rh.p].map(k => 'RH ' + k).join(', ');
+  return `<b>${p.n}</b><br>Risco hidrológico: <b style="color:${RISK[p.hid].c}">${RISK[p.hid].t}</b><br>Risco de deslizamento: ${RISK[p.geo].t}<br><span style="color:var(--muted)">${rhs}</span>`;
+}
+function updRhLbl(){}
+function setMode(m){
+  mode = m;
+  Object.values(munLayers).forEach(l => l.setStyle(munStyle(l.feature)));
+  if (selMun) munLayers[selMun].setStyle({stroke:true, opacity:1, weight:3, color:css('--hi')});
+  const r = window.__rh;
+  Object.values(rhLayers).forEach(l => l.setStyle({fillOpacity: m === 'rh' ? fillOp * .45 : 0}));
+  Object.entries(rhLayers).forEach(([k,l]) => l._line.setStyle(m === 'rh' ? {color:RHC[k], opacity:.95, dashArray:null, weight:2.2} : {color:css('--ink'), opacity:.7, dashArray:'8 4 2 4', weight:1.8}));
+  document.querySelectorAll('.lyr input[name="fill"]').forEach(b => b.checked = b.value === m);
+  if (window.riskMode) riskMode(m);
+  saveLayers();
+  const lm = document.getElementById('legmode'); if (lm) lm.innerHTML = legendMode();
+}
+function legendMode(){
+  if (window.riskLegend) { const rl = riskLegend(); if (rl) return rl; }
+  if (mode === 'hid' || mode === 'geo') {
+    const k = mode === 'hid' ? 'hid' : 'geo';
+    const n = c => D.mun.features.filter(f => f.properties[k] === c).length;
+    return `<h5>${mode === 'hid' ? 'Risco hidrológico' : 'Risco de deslizamento'} · CEMADEN-RJ</h5>` +
+      [...RORD].reverse().map(c => `<div class="row"><span class="rq" style="background:${RISK[c].c}"></span>${RISK[c].t}<span style="margin-left:auto;color:var(--muted)" class="num">${n(c)}</span></div>`).join('') +
+      '';
+  }
+  if (mode === 'vin') return `<h5>Chuva medida nas últimas 6 h · ${D.plu ? D.plu.ts.slice(11) : ''}</h5>` + VORD.map(k => `<div class="row"><span class="rq" style="background:${VC[k].c}"></span>${VC[k].t}<span style="margin-left:auto;color:var(--muted)" class="num">${D.mun.features.filter(f => vin(f.properties.n).k === k).length}</span></div>`).join('') + '<div class="note" style="margin-top:4px">Forte: ≥ 10 mm em 1 h ou ≥ 25 mm em 6 h. Confirmada: ≥ 5 mm em 6 h.</div>';
+  if (mode === 'rh') return `<h5>Regiões hidrográficas</h5><div class="two">${RHORD.map(k => `<div class="row"><span class="rq" style="background:${RHC[k]}"></span>RH ${k}</div>`).join('')}</div>`;
+  return '';
+}
+const rhName = k => D.rh.features.find(f => f.properties.rh === k).properties.nome;
+
+fetch('data.json?t=' + Date.now(), {cache:'no-store'}).then(r => r.json()).then(data => { D = data; init(); initUpdate(); })
+  .catch(() => { $('map').innerHTML = '<p style="padding:20px">Não foi possível carregar os dados.</p>'; });
+
+function statusOf(s){
+  if (s.now == null) return s.q != null ? 'semcota' : 'semdado';
+  if (!s.cotas) return 'semcota';
+  const [a, al, i] = s.cotas;
+  return s.now >= i ? 'inundacao' : s.now >= al ? 'alerta' : s.now >= a ? 'atencao' : 'normal';
+}
+function trendOf(s){
+  if (s.d6 == null){
+    if (s.qtrend){ const d = s.qtrend[0] - s.qtrend[1]; return d < -15 ? 'desc' : d > 15 ? 'sub' : 'est'; }
+    return null;
+  }
+  return s.d6 >= 5 ? 'sub' : s.d6 <= -5 ? 'desc' : 'est';
+}
+
+function ageH(t){
+  const m = /^(\d{2})\/(\d{2}) (\d{2}):(\d{2})/.exec(t || ''); if (!m || !D.gerado) return null;
+  const g = new Date(D.gerado), y = g.getFullYear();
+  const d = new Date(`${y}-${m[2]}-${m[1]}T${m[3]}:${m[4]}:00-03:00`);
+  return (g - d) / 3600e3;
+}
+function init(){
+  const S = D.stations;
+  S.forEach(s => {
+    s.status = statusOf(s); s.trend = trendOf(s);
+    s.margin = s.cotas && s.now != null ? s.cotas[0] - s.now : null;
+    s.pct = s.cotas && s.now != null ? s.now / s.cotas[0] : null;
+    s.age = ageH(s.t);
+    s.peak = s.max24 != null && s.now != null && s.max24 - s.now >= 40;
+  });
+
+  // ---- camadas ----
+  const baseG = L.layerGroup();
+  L.geoJSON(D.land, {pane:'mun', interactive:false, style:{stroke:false, fillColor:css('--outer'), fillOpacity:1}}).addTo(baseG);
+  L.geoJSON(D.states, {pane:'mun', interactive:false, style:{color:css('--state'), weight:1, dashArray:'4 4', opacity:.7}}).addTo(baseG);
+  D.labels.forEach(([t,lat,lon]) => L.marker([lat,lon], {pane:'lbl', interactive:false,
+    icon:L.divIcon({className:'stlabel', html:t, iconSize:[200,16], iconAnchor:[100,8]})}).addTo(baseG));
+  regLayer('base', baseG);
+  map.createPane('rh').style.zIndex = 330; map.createPane('munfill').style.zIndex = 340; map.createPane('munland').style.zIndex = 310;
+  map.createPane('munline').style.zIndex = 404; map.createPane('rhline').style.zIndex = 406; map.createPane('munlbl').style.zIndex = 412; map.createPane('rhlbl').style.zIndex = 415; map.createPane('rvlbl').style.zIndex = 430;
+  // fundo do território do RJ (sempre)
+  L.geoJSON(D.mun, {pane:'munland', interactive:false, style:{stroke:false, fillColor:css('--land'), fillOpacity:1}}).addTo(map);
+  // regiões hidrográficas
+  const rhGroup = L.layerGroup().addTo(map), rhLine = L.layerGroup(), rhLbl = L.layerGroup();
+  D.rh.features.forEach(f => {
+    const k = f.properties.rh;
+    rhLayers[k] = L.geoJSON(f, {pane:'rh', interactive:false, style:{stroke:false, fillColor:RHC[k], fillOpacity:0}}).addTo(rhGroup);
+    rhLayers[k]._line = L.geoJSON(f, {pane:'rhline', interactive:false, style:{color:css('--ink'), weight:1.8, opacity:.7, dashArray:'8 4 2 4', fill:false}}).addTo(rhLine);
+    L.marker(f.properties.lp, {pane:'rhlbl', interactive:true, icon:L.divIcon({className:'rhl', iconSize:[160,30], iconAnchor:[80,15],
+      html:`<b>RH ${k}</b><span>${f.properties.nome}</span>`})}).on('click', () => showRH(k, true)).addTo(rhLbl);
+  });
+  regLayer('rhl', rhLine); regLayer('rhn', rhLbl);
+  // municípios: preenchimento clicável + contorno + nomes, cada um em sua camada
+  const mun = L.geoJSON(D.mun, {pane:'munfill', style: munStyle, onEachFeature:(f, l) => {
+    munLayers[f.properties.n] = l;
+    l.bindTooltip(() => munTip(f.properties), {sticky:true, className:'tt', direction:'top', offset:[0,-8]});
+    l.on('click', () => showMun(f.properties.n, false));
+    l.on('mouseover', () => { if (selMun !== f.properties.n) l.setStyle({stroke:true, weight:2.4, color:css('--ink'), opacity:1}); });
+    l.on('mouseout', () => { if (selMun !== f.properties.n) l.setStyle(munStyle(f)); });
+  }}).addTo(map);
+  window.__munGeo = mun;
+  const munLine = L.geoJSON(D.mun, {pane:'munline', interactive:false, style:{color: dark ? '#8a97a1' : '#5f5a50', weight:.8, opacity:.75, fill:false}});
+  regLayer('munl', munLine);
+  const munLbl = L.layerGroup();
+  D.mun.features.forEach(f => { const c = L.geoJSON(f).getBounds().getCenter();
+    L.marker(c, {pane:'munlbl', interactive:false, icon:L.divIcon({className:'munl', iconSize:[140,14], iconAnchor:[70,7], html:f.properties.n})}).addTo(munLbl); });
+  regLayer('munn', munLbl);
+  window.__rh = {rhGroup, rhLine, rhLbl};
+  map.fitBounds(mun.getBounds(), {padding:[16,16]});
+  if (lsaved.fillOp != null) fillOp = lsaved.fillOp;
+  setMode(lsaved.mode || 'hid');
+  map.setMaxBounds(mun.getBounds().pad(.6));
+
+  const bgGroup = L.layerGroup();
+  const cv = L.canvas({pane:'bg', tolerance:4});
+  D.bg.forEach(s => {
+    const w = s.o >= 5 ? 1.8 : s.o === 4 ? 1.3 : s.o === 3 ? 1 : .65;
+    const l = L.polyline(s.c.map(([x,y]) => [y,x]), {renderer:cv, color:css('--riverBg'), weight:w, opacity:.75}).addTo(bgGroup);
+    l.bindTooltip(`Afluente sem nome na base<br>Drena para o <b>${s.to}</b> · ${fmt.format(s.u)} km² de bacia`, {sticky:true, className:'tt'});
+    l.on('click', () => showRiver(s.to, true));
+    l._w = w; l._to = s.to; bgLines.push(l);
+  });
+  regLayer('rvb', bgGroup);
+  const rvMain = L.layerGroup(), rvCoast = L.layerGroup(), rvLbl = L.layerGroup();
+
+  [...D.named].sort((a,b) => (a.area_km2||0) - (b.area_km2||0)).forEach(r => {
+    const ll = r.coords.map(([x,y]) => [y,x]);
+    const w = r.exact ? (r.kind === 'principal' ? 4.2 : r.area_km2 > 3000 ? 3 : 2.2) : 2.4;
+    const style = {pane:'riv', color: r.exact ? css('--river') : css('--sch'), weight:w, opacity:.95, dashArray: r.exact ? null : '7 5', lineCap:'round'};
+    const grp = r.exact ? rvMain : rvCoast;
+    const line = L.polyline(ll, style).addTo(grp);
+    const hit = L.polyline(ll, {pane:'riv', opacity:0, weight:14}).addTo(grp);
+    const mid = ll[Math.floor(ll.length * (r.kind === 'principal' ? .62 : .5))];
+    L.marker(mid, {pane:'rvlbl', interactive:false, icon:L.divIcon({className:'rvl', iconSize:[160,14], iconAnchor:[80,-4], html:r.name})}).addTo(rvLbl);
+    hit.bindTooltip(r.name, {sticky:true, className:'tt'});
+    hit.on('click', () => showRiver(r.name, false));
+    hit.on('mouseover', () => { if (selRiver !== r.name) line.setStyle({weight:w+1.5}); });
+    hit.on('mouseout', () => { if (selRiver !== r.name) line.setStyle({weight:w}); });
+    rivers[r.name] = {r, line, w, style, stations: S.filter(s => s.river === r.name)};
+  });
+  regLayer('rvm', rvMain); regLayer('rvc', rvCoast); regLayer('rvn', rvLbl);
+
+  // ---- station markers ----
+  const stG = L.layerGroup(), stSE = L.layerGroup();
+  S.forEach(s => {
+    const icon = L.divIcon({className:'mk', iconSize:[18,18], iconAnchor:[9,9],
+      html:`<div class="mkc${s.net === 'SE' ? ' se' : ''}" style="background:${col(s.status)}">${s.trend ? TR[s.trend].s : ''}</div><div class="mkl">${s.name}</div>`});
+    const mk = L.marker([s.lat, s.lon], {pane:'st', icon, riseOnHover:true}).addTo(s.net === 'SE' ? stSE : stG);
+    mk.bindTooltip(`<b>${s.name}</b> · ${s.river}<br>${s.now != null ? M(s.now)+' m' : 'sem leitura'}${s.trend ? ' · '+TR[s.trend].t.toLowerCase() : ''}`, {className:'tt', direction:'top', offset:[0,-10]});
+    mk.on('click', () => showStation(s.code, false));
+    markers[s.code] = mk;
+  });
+  regLayer('st', stG); regLayer('stse', stSE); regLayer('stn', 'stn');
+
+  // ---- previsão de chuva ----
+  map.createPane('rain').style.zIndex = 455;
+  window.rainLayer = L.layerGroup();
+  D.forecast.pts.forEach(p => {
+    const r = 8 + Math.sqrt(p.tot) * 2.2, c = rainColor(Math.max(...p.v));
+    L.marker([p.lat, p.lon], {pane:'rain', icon:L.divIcon({className:'rmk', iconSize:[r*2, r*2], iconAnchor:[r, r],
+      html:`<div style="width:${r*2}px;height:${r*2}px;background:${c}">${Math.round(p.tot)}</div>`})})
+      .bindTooltip(`<b>${p.n}</b> · ${p.bacia}<br>${D.forecast.days.map((d,i) => `${d}: <b>${p.v[i]} mm</b>`).join('<br>')}<br>Total: <b>${p.tot} mm</b>`, {className:'tt', direction:'top'})
+      .addTo(rainLayer);
+  });
+
+  regLayer('rain', rainLayer);
+  map.createPane('plu').style.zIndex = 452;
+  window.pluLayer = L.layerGroup(); drawPlu();
+  regLayer('plu', pluLayer);
+  const wgL = L.layerGroup();
+  { const W = D.windguru, tot = Math.max(...W.models.map(m => m[1].slice(1,4).reduce((x,y)=>x+y,0)));
+    L.marker([W.lat, W.lon], {pane:'rain', icon:L.divIcon({className:'rmk', iconSize:[34,34], iconAnchor:[17,17],
+      html:`<div style="width:34px;height:34px;background:#3d8fd1;border-radius:6px">WG</div>`})})
+      .bindTooltip(`<b>Modelos globais · ${W.spot}</b><table class="ptt"><tr><td></td>${W.days.slice(0,4).map(d=>`<td class="r">${d}</td>`).join('')}</tr>${W.models.map(([m,v]) => `<tr><td>${m}</td>${v.slice(0,4).map(x=>`<td class="r"><b>${x}</b></td>`).join('')}</tr>`).join('')}</table><span class="sub">chuva prevista em mm</span>`, {className:'tt', direction:'top'})
+      .addTo(wgL); }
+  regLayer('wg', wgL);
+  // ---- quartéis ----
+  if (D.obm) {
+    map.createPane('obm').style.zIndex = 465; map.createPane('obma').style.zIndex = 403;
+    const gA = L.layerGroup(), gE = L.layerGroup(), gN = L.layerGroup();
+    D.obm.u.forEach(u => {
+      const lv = u.esp ? -1 : u.nv ? u.nv : u.w ? 0.5 : 0;
+      const cls = u.esp ? 'qe' : lv === 2 ? 'q2' : lv === 1 ? 'q1' : lv === 0.5 ? 'qw' : 'q0';
+      const mk = L.marker([u.la, u.lo], {pane:'obm', icon:L.divIcon({className:'qmk ' + cls, iconSize:[24,18], iconAnchor:[12,9], html:`<span class="tk">${TRUCK}</span>${u.grd ? '<b class="gb">GRD</b>' : ''}`})})
+        .bindTooltip(obmTip(u), {className:'tt', direction:'top'}).on('click', () => showObm(u.c));
+      mk.addTo(u.esp ? gE : gA);
+      if (!u.esp) L.marker([u.la, u.lo], {pane:'obm', interactive:false, icon:L.divIcon({className:'qlbl', iconSize:[0,0], html:`<span>${u.s}</span>`})}).addTo(gN);
+    });
+    const gC = L.geoJSON(D.obm.cells, {pane:'obma', style:f => { const u = D.obm.u.find(x => x.c === f.properties.c); return {color:'#3b2f6b', weight:1, dashArray:'3 3', fill: !!(u && u.nv), fillColor: u && u.nv === 2 ? '#c92a2a' : '#e0a100', fillOpacity:.12}; }, interactive:false});
+    regLayer('obm', gA); regLayer('obmn', gN); regLayer('obma', gC); regLayer('obme', gE);
+  }
+  Object.keys(LY).forEach(applyLayer);
+  map.on('zoomend', () => Object.keys(LY).forEach(applyLayer));
+  // ---- header ----
+  const cnt = k => S.filter(s => s.status === k).length;
+  const withCota = S.filter(s => s.cotas && s.now != null).length;
+  $('kpis').innerHTML = [
+    ['Estações', S.length, null],
+    ['Normalidade', cnt('normal'), '--ok'],
+    ['Atenção', cnt('atencao'), '--att'],
+    ['Alerta', cnt('alerta'), '--alr'],
+    ['Inundação', cnt('inundacao'), '--inu'],
+    ['Subindo', S.filter(s => s.trend === 'sub').length, null],
+  ].map(([l,v,c]) => `<div class="kpi${l === 'Estações' ? ' lowp' : ''}"><div class="v num">${c ? `<i style="background:${css(c)}"></i>` : ''}${v}</div><div class="l">${l}</div></div>`).join('');
+  const hc = c => D.mun.features.filter(f => f.properties.hid === c).length;
+  $('kpis').innerHTML = `<div class="kgrp"><div class="kh">Rios · estações ANA</div><div class="kr">${$('kpis').innerHTML}</div></div>
+    <div class="kgrp"><div class="kh">Risco hidrológico · CEMADEN-RJ</div><div class="kr">${[['MA','Muito alto'],['A','Alto'],['M','Moderado'],['B','Baixo']].map(([c,t]) =>
+      `<div class="kpi${c === 'B' ? ' lowp' : ''}"><div class="v num"><i style="background:${RISK[c].c}"></i>${hc(c)}</div><div class="l">${t}</div></div>`).join('')}</div></div>`;
+  $('stamp').innerHTML = D.stamp;
+  if (D.lastupd) $('lastUpd').innerHTML = D.lastupd;
+
+  // ---- tabs ----
+  document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+    closeDetail();
+    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === b.dataset.v));
+    if (b.dataset.v === 'v-ch' && !LY.plu.on) setLayer('plu', true);
+    if (b.dataset.v === 'v-bo' && mode !== 'vin') setMode('vin');
+    if (b.dataset.v === 'v-imp' && LY.imp && !LY.imp.on) setLayer('imp', true);
+  });
+
+  renderStations(); renderMuns(); renderRivers(); renderDoc(); renderRain(); renderBol(); if (window.renderImpact) renderImpact();
+
+  // ---- legend ----
+  const leg = L.control({position:'bottomleft'});
+  leg.onAdd = () => {
+    const d = L.DomUtil.create('div','legend');
+    d.innerHTML = `<div class="hd"><h5>Legenda</h5><span style="color:var(--faint)">–</span></div><div class="bd">
+      <div class="row"><span class="ln"></span>Rio com traçado modelado</div>
+      <div class="row"><span class="ln sch"></span>Rio costeiro (esquemático)</div>
+      <div class="row"><span class="ln bg"></span>Afluente sem nome na base</div>
+      <h5 style="margin-top:8px">Situação da estação</h5>
+      ${['normal','atencao','alerta','inundacao','semcota','semdado'].map(k => `<div class="row"><span class="dt" style="background:${col(k)}"></span>${ST[k].t}</div>`).join('')}
+      <div class="row" style="color:var(--muted)">▲ elevação · ▼ descida · ■ estável</div>
+      <div class="row"><span class="ln" style="border-top:1.8px dashed var(--ink);opacity:.7"></span>Limite de região hidrográfica</div>
+      <div class="row"><span class="ln" style="border-top:1px solid #5f5a50"></span>Limite municipal</div>
+      <div id="legmode" style="margin-top:8px">${legendMode()}</div></div>`;
+    L.DomEvent.disableClickPropagation(d);
+    d.querySelector('.hd').onclick = () => d.classList.toggle('min');
+    d.classList.add('min');
+    return d;
+  };
+  leg.addTo(map);
+
+  if (window.riskInit) riskInit();
+  // ---- painel de camadas ----
+  const lc = L.control({position:'topright'});
+  lc.onAdd = () => {
+    const d = L.DomUtil.create('div','lyr');
+    const sw = {base:'<i class="sq" style="background:var(--outer);border:1px solid var(--state)"></i>', munl:'<i class="ln" style="border-top:1px solid #5f5a50"></i>', munn:'<b class="tx">Aa</b>',
+      rhl:'<i class="ln" style="border-top:2px dashed var(--ink)"></i>', rhn:'<b class="tx">RH</b>', rvm:'<i class="ln" style="border-top:3px solid var(--river)"></i>',
+      rvc:'<i class="ln" style="border-top:3px dashed var(--sch)"></i>', rvb:'<i class="ln" style="border-top:1px solid var(--riverBg)"></i>', rvn:'<b class="tx" style="color:var(--river);font-style:italic">Aa</b>',
+      st:'<i class="dt" style="background:var(--ok)"></i>', stse:'<i class="dt" style="background:var(--nocota);border-style:dashed"></i>', stn:'<b class="tx">Aa</b>', obm:'<span class="tk sw1">'+TRUCK+'</span>', obmn:'<b class="tx">Aa</b>', obma:'<i class="ln" style="border-top:1px dashed #3b2f6b"></i>', obme:'<span class="tk sw1 e">'+TRUCK+'</span>', plu:'<i class="dt" style="background:#d4a514;width:9px;height:9px;border:1.5px solid #fff;box-shadow:0 0 0 1px #8a6d0b"></i>', rain:'<i class="dt" style="background:#3d8fd1;width:12px;height:12px"></i>', wg:'<i class="sq" style="background:#3d8fd1">W</i>', hosp:'<i class="hsw">+</i>', upa:'<i class="hsw u">+</i>', sir:'<i class="dt" style="background:#2b8a3e;border:1.5px solid #fff;box-shadow:0 0 0 1px #2b8a3e"></i>', imp:'<i class="dt" style="background:transparent;border:1.5px dashed #c92a2a"></i>', fcu:'<i class="sq" style="background:rgba(194,24,91,.15);border:1.5px solid #c2185b"></i>'};
+    d.innerHTML = `<div class="lh"><b>Camadas</b><span class="tg">▾</span></div><div class="lb">
+      <div class="lg"><div class="lgh">Preenchimento dos municípios</div>
+        ${[['hid','Risco hidrológico (CEMADEN-RJ)'],['geo','Risco de deslizamento (CEMADEN-RJ)'],['vin','Chuva medida em 6 h (pluviômetros)'],['rh','Região hidrográfica'],['srid','Risco de deslizamento por setor (CEPEDEC)'],['srin','Risco de inundação por setor (CEPEDEC)'],['sriv','Risco de incêndio em vegetação por setor (CEPEDEC)'],['none','Nenhum']].map(([k,t]) => `<label><input type="radio" name="fill" value="${k}" ${k === mode ? 'checked' : ''}> ${t}</label>`).join('')}
+        <div class="op">Opacidade <input type="range" min="0.15" max="1" step="0.05" value="${fillOp}"></div></div>
+      ${LDEF.map(([g, items]) => `<div class="lg"><div class="lgh">${g}<a data-g="${g}">alternar</a></div>
+        ${items.map(([id,t,,z]) => `<label><input type="checkbox" data-id="${id}" ${LY[id].on ? 'checked' : ''}> <span class="sw">${sw[id]||''}</span> ${t}${z ? `<span class="z" title="Aparece a partir deste nível de zoom">zoom ${z}+</span>` : ''}</label>`).join('')}</div>`).join('')}
+      <div class="lp"><button data-p="padrao">Padrão</button><button data-p="limites">Só limites</button><button data-p="tudo">Tudo</button></div></div>`;
+    { const lab = d.querySelector('input[data-id=plu]').closest('label');
+      lab.insertAdjacentHTML('afterend', `<div class="pper">${PPER.map((x,i) => `<button data-pp="${i}" class="${i === pluPer ? 'on' : ''}">${x.l}</button>`).join('')}</div><div class="pscale" id="pscale"></div>`);
+      d.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => { setPluPer(+b.dataset.pp); d.querySelectorAll('[data-pp]').forEach(x => x.classList.toggle('on', x === b)); });
+      pluScale(d.querySelector('#pscale')); }
+    L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+    d.querySelector('.lh').onclick = () => { d.classList.toggle('min'); try { localStorage.setItem('hidro_lyr_min', d.classList.contains('min') ? '1' : '0'); } catch(e) {} };
+    try { if (localStorage.getItem('hidro_lyr_min') === '1' || innerWidth < 1100) d.classList.add('min'); } catch(e) {}
+    d.querySelectorAll('input[type=checkbox]').forEach(c => c.onchange = () => setLayer(c.dataset.id, c.checked));
+    d.querySelectorAll('input[name=fill]').forEach(r => r.onchange = () => setMode(r.value));
+    d.querySelector('input[type=range]').oninput = e => { fillOp = +e.target.value; setMode(mode); };
+    d.querySelectorAll('[data-g]').forEach(a => a.onclick = () => {
+      const ids = LDEF.find(x => x[0] === a.dataset.g)[1].map(x => x[0]); const on = !ids.every(i => LY[i].on); ids.forEach(i => setLayer(i, on)); });
+    const P = {padrao:{on:Object.fromEntries(LDEF.flatMap(g => g[1]).map(x => [x[0], x[2]])), mode:'hid'},
+               limites:{on:{obm:false, obmn:false, obma:false, obme:false, plu:false, base:true, munl:true, munn:true, rhl:true, rhn:true, rvm:true, rvc:true, rvb:false, rvn:true, st:false, stse:false, stn:false, rain:false, wg:false}, mode:'none'},
+               tudo:{on:Object.fromEntries(LDEF.flatMap(g => g[1]).map(x => [x[0], true])), mode:'hid'}};
+    d.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { const p = P[b.dataset.p]; Object.entries(p.on).forEach(([k,v]) => setLayer(k, v)); setMode(p.mode); });
+    return d;
+  };
+  lc.addTo(map);
+  Object.keys(LY).forEach(applyLayer);
+  if (window.toolsInit) toolsInit();
+}
+
+// ---------- lists ----------
+function sortedStations(){
+  return [...D.stations].sort((a,b) =>
+    RANK.indexOf(b.status) - RANK.indexOf(a.status) ||
+    (b.trend === 'sub') - (a.trend === 'sub') ||
+    (b.pct ?? -1) - (a.pct ?? -1) ||
+    (b.now != null) - (a.now != null));
+}
+function pctBar(s){
+  if (s.pct == null) return '';
+  const p = Math.min(100, s.pct * 100);
+  return `<div class="bar" title="${Math.round(p)}% da cota de atenção"><div style="width:${p}%;background:${col(s.status)}"></div></div>`;
+}
+function extraLine(s){
+  const parts = [];
+  if (s.d24 != null) parts.push('24 h ' + CM(s.d24));
+  if (s.peak) parts.push(`<b style="color:var(--hi);white-space:nowrap">pico ${M(s.max24)} m</b>`);
+  if (s.age != null && s.age > 3) parts.push(`<span title="Estação sem leitura recente">⏱ ${s.t.slice(6)}</span>`);
+  return parts.length ? `<div class="x24">${parts.join(' · ')}</div>` : '';
+}
+function renderStations(){
+  const rows = sortedStations().map(s => {
+    const tr = s.trend ? TR[s.trend] : null;
+    return `<tr class="row${selStation === s.code ? ' sel' : ''}" data-c="${s.code}">
+      <td><span class="sd" style="background:${col(s.status)}"></span><span class="sn">${s.name}</span><div class="sr" style="padding-left:16px">${s.river} · ${s.mun.startsWith(s.name) ? (s.mun.match(/\(([^)]+)\)/) || [0, s.mun])[1] : s.mun}</div>${extraLine(s)}</td>
+      <td class="r num"><b>${M(s.now)}</b>${s.now != null ? ' m' : ''}</td>
+      <td class="r num ${tr ? tr.k : ''}">${tr ? tr.s + ' ' + (s.d6 != null ? CM(s.d6) : 'vazão') : '<span style="color:var(--faint)">—</span>'}</td>
+      <td class="r num">${s.margin == null ? '<span style="color:var(--faint)">—</span>' : s.margin < 0 ? `<b style="color:${col(s.status)}">${M(-s.margin)} m acima</b>` : M(s.margin)+' m'}${pctBar(s)}</td>
+    </tr>`;
+  }).join('');
+  $('v-st').innerHTML = `<div class="secth">Ordenado por criticidade</div>
+    <table><thead><tr><th>Estação</th><th class="r">Nível</th><th class="r">Tendência 6 h</th><th class="r">Folga p/ atenção</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="note" style="padding:12px 16px">Tendência: variação do nível nas últimas 6 horas; sob o nome da estação, a variação em 24 h. "Pico" marca a estação que passou por um pico pelo menos 40 cm acima do nível atual nas últimas 24 h (onda de cheia rápida). ⏱ indica estação sem leitura nas últimas 3 horas, com o horário da última. Folga: quanto falta para a cota de atenção do SGB. A barra mostra o nível atual em relação a essa cota.</div>`;
+  $('v-st').querySelectorAll('tr.row').forEach(tr => tr.onclick = () => showStation(tr.dataset.c, true));
+}
+function riverStatus(o){
+  const ss = o.stations.filter(s => s.cotas && s.now != null);
+  if (!ss.length) return null;
+  return ss.reduce((a,s) => RANK.indexOf(s.status) > RANK.indexOf(a) ? s.status : a, 'normal');
+}
+function renderRivers(q=''){
+  const n = t => t.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+  const all = Object.values(rivers).map(o => o.r);
+  const row = (r, lvl) => {
+    const st = riverStatus(rivers[r.name]);
+    return `<div class="rv l${lvl}${selRiver === r.name ? ' sel' : ''}" data-n="${r.name}">${lvl ? '<span class="tw">└</span>' : ''}<span class="sw ${r.exact ? '' : 'sch'}"></span><span>${r.name}</span>
+      <span class="k num">${st ? `<span class="sd" style="background:${col(st)}"></span>` : ''}${r.len_km ? fmt.format(r.len_km)+' km' : ''}</span></div>`;
+  };
+  let html;
+  if (q.trim()) {
+    const f = all.filter(r => n(r.name).includes(n(q)));
+    html = f.length ? `<div class="secth">Resultados</div>` + f.map(r => row(r,0)).join('') : `<div class="rv empty">Nenhum rio encontrado.</div>`;
+  } else {
+    html = `<div class="secth">Por região hidrográfica · rios e afluentes</div>` + RHORD.map(k => {
+      const f = D.rh.features.find(x => x.properties.rh === k).properties;
+      const inRH = all.filter(r => r.rh.includes(k));
+      const names = new Set(inRH.map(r => r.name));
+      const tree = (r, lvl) => row(r, lvl) + inRH.filter(c => c.parent === r.name).sort((a,b) => (b.area_km2||0)-(a.area_km2||0)).map(c => tree(c, Math.min(lvl+1,3))).join('');
+      const roots = inRH.filter(r => !r.parent || !names.has(r.parent)).sort((a,b) => (b.area_km2||0)-(a.area_km2||0));
+      return `<div class="rhh${selRH === k ? ' sel' : ''}" data-rh="${k}"><span class="sq" style="background:${RHC[k]}"></span><span class="nm">RH ${k} · ${f.nome}</span><span class="ar num">${fmt.format(f.area)} km²</span></div>` +
+        (roots.length ? roots.map(r => tree(r, 0)).join('') : `<div class="rv empty">Sem rio detalhado nesta versão. Bacias: ${f.bacias}.</div>`);
+    }).join('');
+  }
+  const box = $('v-rv');
+  if (!box.querySelector('.search')) box.innerHTML = `<div class="search"><input type="search" placeholder="Buscar rio" autocomplete="off"></div><div class="rl"></div>`;
+  box.querySelector('.rl').innerHTML = html;
+  box.querySelector('input').oninput = e => renderRivers(e.target.value);
+  box.querySelectorAll('.rv[data-n]').forEach(el => el.onclick = () => showRiver(el.dataset.n, true));
+  box.querySelectorAll('.rhh').forEach(el => el.onclick = () => showRH(el.dataset.rh, true));
+}
+function renderMuns(q=''){
+  const n = t => t.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+  const rk = c => RORD.indexOf(c);
+  const fs = D.mun.features.map(f => f.properties).filter(p => n(p.n).includes(n(q)))
+    .sort((a,b) => rk(b.hid) - rk(a.hid) || rk(b.geo) - rk(a.geo) || a.n.localeCompare(b.n));
+  const rb = c => `<span class="rb ${c}" style="background:${RISK[c].c}">${RISK[c].t}</span>`;
+  const rows = fs.map(p => `<tr class="row${selMun === p.n ? ' sel' : ''}" data-m="${p.n}"><td><span class="sn">${p.n}</span><div class="sr">${[...p.rh.t, ...p.rh.p].map(k => 'RH ' + k).join(' · ')}</div></td>
+    <td>${rb(p.hid)}</td><td>${rb(p.geo)}</td></tr>`).join('');
+  const box = $('v-mu');
+  if (!box.querySelector('.search')) box.innerHTML = `<div class="search"><input type="search" placeholder="Buscar município" autocomplete="off"></div><div class="ml"></div>`;
+  box.querySelector('.ml').innerHTML = `<div class="secth">CEMADEN-RJ · ${D.cemaden.ts} · ordenado por risco</div>
+    <table><thead><tr><th>Município</th><th>Risco hidrológico</th><th>Deslizamento</th></tr></thead><tbody>${rows}</tbody></table>`;
+  box.querySelector('input').oninput = e => renderMuns(e.target.value);
+  box.querySelectorAll('tr.row').forEach(tr => tr.onclick = () => showMun(tr.dataset.m, true));
+}
+function munPluBlock(name){
+  if (!D.plu) return '';
+  const ss = D.plu.st.filter(s => s[2] === name).sort((a,b) => (b[11] ?? -1) - (a[11] ?? -1));
+  if (!ss.length) return `<div class="blk"><h3>Chuva medida</h3><p class="note">Nenhum pluviômetro do CEMADEN transmitindo neste município.</p></div>`;
+  return `<div class="blk"><h3>Chuva medida · ${ss.length} pluviômetro${ss.length > 1 ? 's' : ''} · até ${D.plu.ts}</h3>
+    <table class="cmp"><thead><tr><th>Local</th><th class="r">1 h</th><th class="r">6 h</th><th class="r">24 h</th><th class="r">72 h</th></tr></thead><tbody>
+    ${ss.map(s => `<tr${s[16] > 120 ? ' style="opacity:.5"' : ''}><td>${s[1]}${s[16] > 120 ? ` <span class="sr">(última ${s[15]})</span>` : ''}</td>${[7,9,11,13].map(i => `<td class="r num"${pluAlert(s) && (i === 7 && s[7] >= 30 || i === 11 && s[11] >= 50) ? ' style="color:#c92a2a;font-weight:700"' : ''}>${fmm(s[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function showMun(name, fly){
+  clearSel(); selMun = name;
+  const l = munLayers[name], p = munProps(name);
+  l.setStyle({stroke:true, opacity:1, weight:3, color:css('--hi')}); l.bringToFront();
+  if (fly) map.flyToBounds(l.getBounds(), {padding:[60,60], duration:.6, maxZoom:10.5});
+  const rs = Object.values(rivers).map(o => o.r).filter(r => (r.cities || []).some(c => c === name || c.startsWith(name + ' (')));
+  const here = D.stations.filter(s => s.mun.startsWith(name + ' ('));
+  const up = D.stations.filter(s => !here.includes(s) && s.down.includes(name));
+  const mini = s => { const tr = s.trend ? TR[s.trend] : null; return `<div class="mini" data-c="${s.code}"><span class="sd" style="background:${col(s.status)}"></span><div><b>${s.name}</b><div class="sr">${s.river}</div></div><div class="m num"><b>${M(s.now)}</b>${s.now != null ? ' m' : ''}<div class="sr ${tr ? tr.k : ''}">${tr ? tr.s + ' ' + tr.t.toLowerCase() : 'sem tendência'}</div></div></div>`; };
+  const rhTags = [...p.rh.t.map(k => [k,'integral']), ...p.rh.p.map(k => [k,'parcial'])]
+    .map(([k,t]) => `<span class="tag rh" data-rh="${k}" style="border-left-color:${RHC[k]};cursor:pointer">RH ${k} · ${rhName(k)} <span style="color:var(--faint)">(${t})</span></span>`).join('');
+  const html = `
+    <div class="dh"><div class="ey">Município</div><h2>${name}</h2><div class="sub num">${fmt.format(p.area)} km²</div></div>
+    <div class="blk"><h3>Risco atual · CEMADEN-RJ ${D.cemaden.ts}</h3>
+      <div class="rcard" style="border-left-color:${RISK[p.hid].c}"><div class="h"><span>Risco hidrológico</span><span class="rb ${p.hid}" style="background:${RISK[p.hid].c}">${RISK[p.hid].t}</span></div><div class="note">${RDESC[p.hid]}</div></div>
+      <div class="rcard" style="border-left-color:${RISK[p.geo].c}"><div class="h"><span>Risco de deslizamento</span><span class="rb ${p.geo}" style="background:${RISK[p.geo].c}">${RISK[p.geo].t}</span></div></div>
+      <p class="note">Fonte: <a class="lnk" href="${D.cemaden.url}" target="_blank">painel CEMADEN-RJ</a> (Defesa Civil RJ). Retrato do horário indicado.</p></div>
+    ${munPluBlock(name)}
+    <div class="blk"><h3>Estações no município</h3>${here.length ? here.map(mini).join('') : '<p class="note">Nenhuma estação telemétrica deste mapa fica no município.</p>'}</div>
+    ${up.length ? `<div class="blk"><h3>Estações a montante (a cheia chega depois delas)</h3>${up.map(mini).join('')}</div>` : ''}
+    <div class="blk"><h3>Rios que passam no município</h3>${rs.length ? `<div class="tags">${rs.map(r => `<span class="tag" data-r="${r.name}" style="cursor:pointer">${r.name}</span>`).join('')}</div>` : '<p class="note">Nenhum dos rios nomeados neste mapa.</p>'}</div>
+    <div class="blk"><h3>Região hidrográfica</h3><div class="tags">${rhTags}</div></div>`;
+  openDetail(html);
+  $('detail').querySelectorAll('.mini').forEach(el => el.onclick = () => showStation(el.dataset.c, true));
+  bindLinks();
+}
+// ---------- atualização ----------
+const PEDIDO = 'Atualize agora o painel "Monitoramento Hidrológico · RJ" (https://claude.ai/artifact/C44VRp5uo3YqJWL6JvXQFR): níveis das estações da ANA, risco por município do CEMADEN-RJ, avisos do INMET, pluviômetros do CEMADEN, chuva prevista (Open-Meteo) e Windguru spot 263, e republique.';
+async function latestStamp(){
+  const r = await fetch('data.json?t=' + Date.now(), {cache:'no-store'});
+  const j = await r.json(); return {g:j.gerado, txt:j.gerado_txt};
+}
+function initUpdate(){
+  const btn = $('updBtn'), pop = $('updPop'); btn.title = 'Dados publicados em ' + D.gerado_txt + '. Clique para buscar versão mais nova.';
+  const close = () => { pop.hidden = true; };
+  document.addEventListener('click', e => { if (!e.target.closest('.upd')) close(); });
+  btn.onclick = async () => {
+    if (!pop.hidden) return close();
+    btn.disabled = true; btn.querySelector('.ic').classList.add('spin');
+    let st = null; try { st = await latestStamp(); } catch(e) {}
+    btn.disabled = false; btn.querySelector('.ic').classList.remove('spin');
+    if (st && st.g !== D.gerado) { location.reload(); return; }
+    pop.innerHTML = `<b>${st ? 'Você já está com a versão mais recente' : 'Não foi possível verificar agora'}</b>
+      <p>Dados de <b>${D.gerado_txt}</b>. O painel é atualizado automaticamente a cada 15 minutos. Fontes com falha mantêm o último dado obtido.</p>`;
+    pop.hidden = false;
+  };
+  // verificação automática a cada 10 minutos
+  setInterval(async () => { try { const st = await latestStamp(); if (st.g !== D.gerado) $('newBar').hidden = false; } catch(e) {} }, 300000);
+}
+// ---------- chuva medida (pluviômetros) ----------
+const PPER = [{l:'1 h',i:7,t:[2,5,10,20,30]},{l:'3 h',i:8,t:[5,10,20,35,50]},{l:'6 h',i:9,t:[5,15,25,40,60]},{l:'24 h',i:11,t:[5,15,30,50,80]},{l:'72 h',i:13,t:[10,30,60,100,150]}];
+const PCOL = ['#9cc3e4','#3d8fd1','#d4a514','#e0701f','#c92a2a','#5b2a86'];
+let pluPer = 3; try { const v = +localStorage.getItem('hidro_plu_per'); if (v >= 0 && v < PPER.length && localStorage.getItem('hidro_plu_per') !== null) pluPer = v; } catch(e) {}
+const pluCol = (v, P) => { const t = P.t; let k = 0; while (k < t.length && v >= t[k]) k++; return PCOL[k]; };
+const pluAlert = s => (s[7] ?? 0) >= 30 || (s[11] ?? 0) >= 50;
+const fmm = v => v == null ? '—' : v.toLocaleString('pt-BR',{maximumFractionDigits:1});
+function pluTip(s){
+  const L8 = ['1 h','3 h','6 h','12 h','24 h','48 h','72 h','96 h'];
+  return `<b>${s[1]}</b> · ${s[2]}<br>${s[6] === 'R' ? 'Alerta Rio (Prefeitura do Rio) · ' : s[6] === 'G' ? 'Estação geotécnica (com pluviômetro) · ' : s[6] === 'H' ? 'Estação hidrológica (com pluviômetro) · ' : 'CEMADEN · '}última leitura ${s[15]}${s[16] > 120 ? ' <b style="color:#c92a2a">(sem transmissão recente)</b>' : ''}
+    <table class="ptt">${[0,1,2,3].map(k => `<tr><td>${L8[k]}</td><td class="r"><b>${fmm(s[7+k])}</b></td><td class="g">${L8[k+4]}</td><td class="r"><b>${fmm(s[11+k])}</b></td></tr>`).join('')}</table><span class="sub">valores em mm</span>${pluAlert(s) ? '<b style="color:#c92a2a">Acima do limiar de chuva forte (30 mm/h ou 50 mm/24 h)</b>' : ''}`;
+}
+function drawPlu(){
+  if (!D.plu) return;
+  pluLayer.clearLayers();
+  const P = PPER[pluPer];
+  [...D.plu.st].sort((a,b) => (a[P.i] ?? -1) - (b[P.i] ?? -1)).forEach(s => {
+    const v = s[P.i], stale = s[16] > 120 || v == null;
+    const r = stale ? 3 : v <= 0 ? 2.6 : 4 + Math.min(9, Math.sqrt(v) * 1.1);
+    const al = pluAlert(s) && !stale;
+    L.circleMarker([s[4], s[5]], {pane:'plu', radius:r, weight: al ? 2.6 : stale ? 1 : 1.2,
+      color: al ? '#7a0000' : stale ? '#9a948a' : '#fff', fillColor: stale ? '#fff' : v <= 0 ? '#b9b3a8' : pluCol(v, P),
+      fillOpacity: stale ? .6 : v <= 0 ? .55 : .95, opacity: stale ? .8 : 1})
+      .bindTooltip(pluTip(s), {className:'tt', direction:'top'}).addTo(pluLayer);
+  });
+}
+function pluScale(el){
+  if (!el) return; const P = PPER[pluPer];
+  el.innerHTML = PCOL.map((c,k) => `<span><i style="background:${c}"></i>${k === 0 ? '<' + P.t[0] : k === PCOL.length - 1 ? '≥' + P.t[k-1] : P.t[k-1] + '–' + P.t[k]}</span>`).join('') + '<span class="u">mm em ' + P.l + '</span>';
+}
+function setPluPer(k){ pluPer = k; try { localStorage.setItem('hidro_plu_per', k); } catch(e) {} drawPlu(); pluScale(document.getElementById('pscale')); if (!LY.plu.on) setLayer('plu', true); }
+function pluByMun(){
+  const g = {};
+  D.plu.st.filter(s => s[16] <= 120).forEach(s => { const k = s[2]; (g[k] = g[k] || {m:k, uf:s[3], n:0, st:[]}); g[k].n++; g[k].st.push(s); });
+  return Object.values(g).map(o => { const mx = i => Math.max(...o.st.map(s => s[i] ?? 0)); return {...o, h1:mx(7), h6:mx(9), h24:mx(11), h72:mx(13), top:o.st.reduce((a,s) => (s[11] ?? 0) > (a[11] ?? 0) ? s : a, o.st[0])}; });
+}
+function renderPluBlock(){
+  if (!D.plu) return '';
+  const all = D.plu.st, rj = all.filter(s => s[3] === 'RJ'), act = rj.filter(s => s[16] <= 120);
+  const MS = pluByMun().sort((a,b) => b.h24 - a.h24 || b.h1 - a.h1);
+  const MR = MS.filter(m => m.uf === 'RJ'), MX = MS.filter(m => m.uf !== 'RJ');
+  const hot = all.filter(s => s[16] <= 120 && pluAlert(s));
+  const c = (v,P) => `<td class="r num" style="background:${v > 0 ? pluCol(v, PPER[P]) : 'transparent'}${v > 0 && v < PPER[P].t[0] ? '55' : ''};color:${v >= PPER[P].t[1] ? '#fff' : 'var(--ink)'};font-weight:${v >= PPER[P].t[2] ? 700 : 500}">${v > 0 ? fmm(v) : '<span style="color:var(--faint)">0</span>'}</td>`;
+  const row = m => `<tr class="prow" data-pm="${m.m}"><td><span class="sn">${m.m}</span><div class="sr">${m.n} estaç${m.n > 1 ? 'ões' : 'ão'} · maior em 24 h: ${m.top[1]}</div></td>${c(m.h1,0)}${c(m.h6,2)}${c(m.h24,3)}${c(m.h72,4)}</tr>`;
+  return `<div class="secth">Chuva medida · pluviômetros CEMADEN e Alerta Rio · até ${D.plu.ts}</div>
+    <div class="blk" style="padding-top:4px"><p class="note">${act.length} pluviômetros do RJ transmitindo agora, em ${new Set(act.map(s => s[2])).size} municípios (${D.plu.cad_rj} estações cadastradas no estado), mais ${all.length - rj.length} nas cabeceiras de MG e no sul do ES. ${hot.length ? `<b style="color:#c92a2a">${hot.length} acima do limiar de chuva forte do INMET:</b> ${hot.map(s => `${s[1]} (${s[2]}) ${fmm(s[7] >= 30 ? s[7] : s[11])} mm em ${s[7] >= 30 ? '1 h' : '24 h'}`).join('; ')}.` : 'Nenhum acima do limiar de chuva forte do INMET (30 mm/h ou 50 mm/24 h) no momento.'}</p></div>
+    <table><thead><tr><th>Município RJ</th><th class="r">1 h</th><th class="r">6 h</th><th class="r">24 h</th><th class="r">72 h</th></tr></thead><tbody>
+    ${MR.slice(0, 20).map(row).join('')}</tbody><tbody id="pmore" hidden>${MR.slice(20).map(row).join('')}</tbody>
+    <tbody><tr class="rgh"><td colspan="5">Cabeceiras em MG e sul do ES <span>· chuva que chega aos rios do RJ</span></td></tr>${MX.slice(0, 8).map(row).join('')}</tbody></table>
+    <div class="note" style="padding:8px 16px 14px">${MR.length > 20 ? `<a class="lnk" id="pmoreBtn" style="cursor:pointer">Mostrar todos os ${MR.length} municípios do RJ</a> · ` : ''}Valor do pluviômetro mais chuvoso de cada município. Clique para ver no mapa. As 72 h indicam o solo já encharcado, que reduz a chuva necessária para deslizamento. Fontes: <a class="lnk" href="${D.plu.url}" target="_blank">mapa interativo do CEMADEN</a> e <a class="lnk" href="https://www.sistema-alerta-rio.com.br/" target="_blank">Alerta Rio</a> (33 estações na capital, leitura de ${D.plu.ar_ts || '—'}); no Alerta Rio, a janela de 6 h é estimada a partir das leituras de 1, 3, 4 e 24 h, e o acumulado de 72 h não é publicado; estações sem leitura há mais de 2 h ficam de fora da tabela e aparecem vazadas no mapa.</div>`;
+}
+function bindPlu(){
+  const b = $('pmoreBtn'); if (b) b.onclick = () => { $('pmore').hidden = false; b.remove(); };
+  document.querySelectorAll('.prow').forEach(tr => tr.onclick = () => {
+    const ss = D.plu.st.filter(s => s[2] === tr.dataset.pm); if (!ss.length) return;
+    if (!LY.plu.on) setLayer('plu', true);
+    map.flyToBounds(L.latLngBounds(ss.map(s => [s[4], s[5]])).pad(.4), {maxZoom:11, duration:.6});
+    if (munLayers[tr.dataset.pm]) showMun(tr.dataset.pm, false);
+  });
+}
+function rainColor(v){ return v >= 80 ? '#5b2a86' : v >= 50 ? '#c92a2a' : v >= 30 ? '#e0701f' : v >= 15 ? '#d4a514' : v >= 5 ? '#3d8fd1' : '#9cc3e4'; }
+function renderRain(){
+  const F = D.forecast, pts = [...F.pts].sort((a,b) => b.tot - a.tot);
+  const cell = v => `<td class="r num" style="background:${rainColor(v)}${v >= 5 ? '' : '55'};color:${v >= 15 ? '#fff' : 'var(--ink)'};font-weight:${v >= 30 ? 700 : 500}">${v.toLocaleString('pt-BR',{maximumFractionDigits:1})}</td>`;
+  const st = c => D.stations.find(s => s.code === c);
+  $('v-ch').innerHTML = `
+    <div class="blk" style="border-left:4px solid #e8c547;background:color-mix(in srgb,#e8c547 10%,transparent)"><h3>Avisos ativos · INMET</h3>
+      ${D.inmet.map(a => { const c = /Grande Perigo/.test(a.sev) ? '#d63031' : /laranja|^Perigo(?! Potencial)/.test(a.sev) ? '#f96602' : '#e5c700'; return `<p style="margin:2px 0"><span class="sd" style="background:${c}"></span><b>${a.tipo} · ${a.sev}</b> · ${a.ini} a ${a.fim}</p>`; }).join('')}
+      <p class="note" style="margin-top:4px">${D.inmet_txt}</p></div>
+    ${D.stale ? `<div class="blk" style="border-left:4px solid var(--nocota)"><p class="note">${D.stale}</p></div>` : ''}
+    ${renderPluBlock()}
+    <div class="blk"><h3>Leitura para os rios</h3>
+      ${D.analise.map(([t,p],k) => `<p${k ? ' style="margin-top:6px"' : ''}><b>${t}</b> ${p}</p>`).join('')}
+      <p class="note" style="margin-top:6px">Avaliação feita a partir de um modelo numérico, não é previsão oficial. Previsão com 3 dias de antecedência tem incerteza alta; confirmar nos boletins do INEA, SGB (SACE) e INMET.</p></div>
+    <div class="secth">Comparação de modelos (Open-Meteo) · ${D.windguru.spot} · ${D.windguru.ts}</div>
+    <table class="cmp"><thead><tr><th>Modelo</th>${D.windguru.days.map(d => `<th class="r">${d}</th>`).join('')}</tr></thead><tbody>
+    ${D.windguru.models.map(([m,v]) => `<tr><td><span class="sn">${m}</span></td>${v.map(cell).join('')}</tr>`).join('')}</tbody></table>
+    <div class="note" style="padding:8px 16px 14px">Ponto único na capital; não representa as cabeceiras do interior. Totais diários em mm. ${D.windguru.ini}. Fonte: <a class="lnk" href="https://open-meteo.com/" target="_blank">Open-Meteo</a>.</div>
+    <div class="secth">Chuva prevista por ponto (mm) · ${F.ts}</div>
+    <table class="fc"><thead><tr><th>Local · bacia</th>${F.days.map(d => `<th class="r">${d.startsWith('Hoje') ? 'Hoje*' : d}</th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
+    ${(F.regorder || [...new Set(pts.map(p => p.reg))]).map(rg => {
+        const rp = pts.filter(p => p.reg === rg); if (!rp.length) return '';
+        const K = F.key ?? 2; const mx = Math.max(...rp.map(p => p.v[K]));
+        return `<tr class="rgh"><td colspan="${F.days.length + 2}">${rg} <span>· até ${mx.toLocaleString('pt-BR',{maximumFractionDigits:0})} mm em ${F.days[K]}</span></td></tr>` +
+          rp.map(p => `<tr><td><span class="sn">${p.n}</span><div class="sr">${p.bacia}</div></td>${p.v.map(cell).join('')}<td class="r num"><b>${p.tot.toLocaleString('pt-BR',{maximumFractionDigits:1})}</b></td></tr>`).join('');
+      }).join('')}
+    </tbody></table>
+    <div class="note" style="padding:10px 16px 16px">*Hoje: ${F.hoje}. Fonte: ${F.src}. São 45 pontos em todas as regiões do estado e nas cabeceiras mineiras do Paraíba; dentro de cada região, ordenados pelo total. No mapa, o tamanho do círculo indica o total do período (${F.days.length} colunas).</div>`;
+  bindPlu();
+}
+function vchip(k){ return `<span class="vchip" style="background:${VC[k].c}">${VC[k].t}</span>`; }
+const TRUCK = '<svg viewBox="0 0 24 16" width="22" height="15"><path d="M1 3h12v9H1z" fill="currentColor"/><path d="M13 6h5l4 4v2h-9z" fill="currentColor"/><path d="M2 2l10-1.5" stroke="#fff" stroke-width="1.2"/><circle cx="5" cy="13" r="2.2" fill="#222" stroke="#fff" stroke-width=".8"/><circle cx="17.5" cy="13" r="2.2" fill="#222" stroke="#fff" stroke-width=".8"/><rect x="14.5" y="7" width="3" height="2.2" fill="#cde"/><rect x="5" y="-1" width="3" height="2.4" rx=".6" fill="#ffd23f"/></svg>';
+const NVT = {2:'Nível 2 · alerta com reforço sugerido', 1:'Nível 1 · alerta ao quartel'};
+function obmTip(u){
+  if (u.esp) return `<b>${u.d}</b> · ${u.cba}<br>${u.e}<br><span style="color:var(--muted)">Unidade especializada: emprego mediante ordem do Secretário.</span>`;
+  return `<b>${u.d}</b> · ${u.cba}${u.grd ? ' · <b>sede de GRD</b> (apoio primário, PTO Extremos)' : ''}<br>${u.e}${u.ap ? ' <i>(posição aproximada)</i>' : ''}<br>` +
+    (u.nv ? `<b style="color:${u.nv === 2 ? '#c92a2a' : '#b8860b'}">${NVT[u.nv]}</b><br>${u.cond.join('<br>')}<br>Alertar até: <b>${u.ab}</b>${u.gt ? `<br>GRD: <b>${u.gt}</b>` : ''}`
+      : u.w ? '<b style="color:#6b6b6b">Em observação</b> (perto dos limites)' : 'Sem alerta') +
+    (u.imp ? `<span class="sub" style="color:#c92a2a">Impacto possível (raio de 5 km da chuva forte): ${fmt.format(u.imp.ridP)} pessoas em setor de risco muito alto de deslizamento, ${fmt.format(u.imp.rinP)} de inundação${u.imp.nfcu ? ', ' + u.imp.nfcu + ' comunidade(s)' : ''}.</span>` : '') +
+    `<span class="sub">Previsão: ${fmm(u.p4)} mm em 4 h (pico ${u.p4t.slice(3)}h de ${u.p4t.slice(0,2)}/12), ${fmm(u.p24)} mm em 24 h. Solo: ${u.a72 == null ? 'sem pluviômetro' : fmm(u.a72) + ' mm em 72 h'}.</span><span class="sub">Clique para centralizar.</span>`;
+}
+function showObm(c){
+  const u = D.obm.u.find(x => x.c === c); if (!u) return;
+  map.flyTo([u.la, u.lo], 11, {duration:.6});
+  if (!u.esp && u.mu && u.mu[0] && munLayers[u.mu[0]]) {}
+}
+function grdCell(u){
+  const g = u.gs;
+  if (!g) return u.gt ? `<b>${u.gt}</b>` : '—';
+  if (g.sec) return `<b>Acionar apoio secundário do ${g.cba}</b><div class="sr">GRDs primárias próximas já empregadas ou a mais de 90 min · decisão: CHEMG ou Subchefe Operacional</div>`;
+  return `<b>${u.grd ? 'GRD adicional' : 'GRD'} do ${g.de}</b><div class="sr">${g.cba} · ${g.tt} por estrada · partir até ${g.partir} · decisão: ${g.dec}</div>`;
+}
+function obmBlock(){
+  if (!D.obm) return '';
+  const A = D.obm.u.filter(u => !u.esp), al = A.filter(u => u.nv).sort((a,b) => b.nv - a.nv || (a.ab > b.ab ? 1 : -1)), w = A.filter(u => !u.nv && u.w).sort((a,b) => b.p4 - a.p4);
+  const row = u => `<tr class="qrow" data-q="${u.c}"><td><span class="qdot ${u.nv === 2 ? 'q2' : 'q1'}"></span><b>${u.d}</b><div class="sr">${u.cba} · área: ${u.mu.join(', ')}</div></td><td>${u.cond.join('; ')}</td><td class="num"><b>${u.ab}</b></td><td>${grdCell(u)}</td></tr>`;
+  return `<div class="blk"><h3>Quartéis a alertar · ${D.obm.ref}</h3>
+    <p class="note">Critério combinado: aviso laranja ou vermelho do INMET na região e, na área do quartel, previsão de 30 mm em 4 h ou de 50 mm em 24 h, ou solo encharcado (50 mm em 72 h) com risco alto no CEMADEN-RJ, ou chuva forte em curso (30 mm em 3 h medidos por pluviômetro na área). Quando o horário já passou, aparece "agora". Nível 2 quando há duas condições. "Alertar até" é 4 h antes do pico previsto; para o critério de solo, o início do aviso. GRD sugerida conforme o PTO da Operação Extremos (Nota CHEMG 1102/2026): quartel em alerta sem GRD recebe a GRD do apoio primário (GBM ou GOCG) mais próxima por estrada que não esteja em alerta. Do mesmo CBA, até 90 min, decide o Comandante do CBA; de outro CBA, até 60 min, decide o EMG. Cada CBA mantém ao menos uma GRD primária em reserva; sem opção, indica-se o apoio secundário (decisão do CHEMG ou do Subchefe Operacional). O quartel que cede a GRD recompõe pelo Plano de Chamada em até 1 h (item 5.1.1). Tempos de estrada pelo OSRM (OpenStreetMap), sem trânsito. Unidades especializadas (CBA VIII e X) só mediante ordem do Secretário. Previsão Open-Meteo de ${D.obm.ts}.</p>
+    <table class="cmp qt"><thead><tr><th>Quartel</th><th>Motivo</th><th>Alertar até</th><th>GRD sugerida (PTO Extremos)</th></tr></thead><tbody>${al.map(row).join('')}</tbody></table>
+    ${w.length ? `<p class="note" style="margin-top:6px"><b>Em observação</b> (perto dos limites, sem alerta): ${w.map(u => `${u.d} (${u.cba}; ${fmm(u.p4)} mm em 4 h${u.a72 != null && u.a72 >= 50 ? `, solo ${fmm(u.a72)} mm` : ''})`).join('; ')}.</p>` : ''}</div>`;
+}
+function renderBol(){
+  const B = D.boletim; if (!B) { $('v-bo').innerHTML = '<p class="note" style="padding:16px">Sem boletim emitido.</p>'; return; }
+  const regRows = Object.entries(REG).map(([rg, ms]) => {
+    const vs = ms.map(vin).sort((a,b) => VORD.indexOf(a.k) - VORD.indexOf(b.k) || (b.h6 ?? -1) - (a.h6 ?? -1));
+    return `<div class="vreg"><div class="vrh">${rg}</div><div class="vms">${vs.map(v => `<button class="vm" data-vm="${v.m}" title="${VC[v.k].t}${v.n ? ` · 1 h ${fmm(v.h1)} · 6 h ${fmm(v.h6)} · 24 h ${fmm(v.h24)} mm` : ''}"><i style="background:${VC[v.k].c}"></i>${v.m}${v.n && v.h6 >= 1 ? ` <span class="num">${fmm(v.h6)}</span>` : ''}</button>`).join('')}</div></div>`; }).join('');
+  $('v-bo').innerHTML = `
+    <div class="blk bolh"><div class="ey">Boletim hidrometeorológico operacional nº ${B.n}</div><h2 style="margin:2px 0 2px">${B.titulo}</h2>
+      <div class="sub">Emitido em ${B.emitido} · dados até ${B.dados}</div>
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn2" id="cpWpp">Copiar para WhatsApp</button><a class="btn2" href="#vinc" id="goVin">Consultar vínculo de ocorrência</a></div></div>
+    ${obmBlock()}
+    ${B.secoes.map(([t, h]) => `<div class="blk"><h3>${t}</h3>${h}</div>`).join('')}
+    <div class="blk" id="vinc"><h3>Consulta de vínculo · ocorrência x chuva</h3>
+      <p class="note">Digite o município da ocorrência. O resultado diz se a chuva medida sustenta a relação da ocorrência com o evento, por tipo. Janela de chuva: últimas 6 h até ${D.plu.ts.slice(11)}; deslizamento usa 24 e 72 h.</p>
+      <input id="vq" class="vq" placeholder="Município (ex.: Petrópolis)" list="vlist" autocomplete="off"><datalist id="vlist">${D.mun.features.map(f => `<option value="${f.properties.n}">`).join('')}</datalist>
+      <div id="vres"></div></div>
+    <div class="blk"><h3>Mapa de confirmação por região · últimas 6 h</h3><div class="vleg">${VORD.map(k => `<span><i style="background:${VC[k].c}"></i>${VC[k].t}</span>`).join('')}</div>${regRows}
+      <p class="note" style="margin-top:6px">Número ao lado do nome: maior chuva em 6 h (mm) entre os pluviômetros do município. Critérios na seção "Como usar no monitor".</p></div>`;
+  const show = m => { const v = vin(m); if (!v) return;
+    const card = ([t, d], lbl) => `<div class="vcard"><div class="h"><span>${lbl}</span><b>${t}</b></div><div class="note">${d}</div></div>`;
+    $('vres').innerHTML = `<div class="vhead"><b>${m}</b> ${vchip(v.k)}</div>
+      ${v.n ? `<table class="cmp"><thead><tr><th>Pluviômetros (${v.n})</th><th class="r">1 h</th><th class="r">3 h</th><th class="r">6 h</th><th class="r">24 h</th><th class="r">72 h</th></tr></thead><tbody><tr><td><b>Maior valor</b></td>${[v.h1,v.h3,v.h6,v.h24,v.h72].map(x => `<td class="r num"><b>${fmm(x)}</b></td>`).join('')}</tr></tbody></table>` : `<p class="note">Sem pluviômetro do CEMADEN transmitindo.${v.ana.length ? ` Estação de rio da ANA no município mediu ${v.ana.map(fmm).join(' e ')} mm em 24 h.` : ''}</p>`}
+      ${card(v.alag, 'Alagamento, enxurrada')}${card(v.desl, 'Deslizamento, queda de barreira')}${card(v.inund, 'Inundação por rio')}
+      <p class="note">Risco CEMADEN-RJ ${D.cemaden.ts.slice(11)}: hidrológico ${RISK[v.pr.hid].t.toLowerCase()}, deslizamento ${RISK[v.pr.geo].t.toLowerCase()}. <a class="lnk" data-mm="${m}" style="cursor:pointer">Ver no mapa</a></p>`;
+    $('vres').querySelector('[data-mm]').onclick = () => showMun(m, true);
+  };
+  $('v-bo').querySelectorAll('[data-q]').forEach(tr => tr.onclick = () => { if (!LY.obm.on) setLayer('obm', true); showObm(tr.dataset.q); });
+  $('vq').oninput = e => { const q = e.target.value.trim(); const f = D.mun.features.find(f => f.properties.n.toLowerCase() === q.toLowerCase()); if (f) show(f.properties.n); };
+  $('v-bo').querySelectorAll('[data-vm]').forEach(b => b.onclick = () => { $('vq').value = b.dataset.vm; show(b.dataset.vm); $('vinc').scrollIntoView({behavior:'smooth'}); });
+  $('goVin').onclick = e => { e.preventDefault(); $('vinc').scrollIntoView({behavior:'smooth'}); $('vq').focus(); };
+  $('cpWpp').onclick = async () => { try { await navigator.clipboard.writeText(D.boletim_wpp); $('cpWpp').textContent = 'Copiado'; } catch(e) { const t = document.createElement('textarea'); t.value = D.boletim_wpp; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); $('cpWpp').textContent = 'Copiado'; } catch(x) {} t.remove(); } setTimeout(() => $('cpWpp').textContent = 'Copiar para WhatsApp', 2500); };
+}
+function renderDoc(){
+  $('v-doc').innerHTML = `<div class="doc">
+    <h4>Classificação da situação</h4>
+    <div>O nível lido na régua é comparado às cotas de referência publicadas pelo Serviço Geológico do Brasil para cada estação:</div>
+    <div class="crit">
+      <span class="pill" style="background:${col('normal')}">Normalidade</span><span>abaixo da cota de atenção</span>
+      <span class="pill" style="background:${col('atencao')}">Atenção</span><span>entre a cota de atenção e a de alerta</span>
+      <span class="pill" style="background:${col('alerta')}">Alerta</span><span>entre a cota de alerta e a de inundação</span>
+      <span class="pill" style="background:${col('inundacao')}">Inundação</span><span>igual ou acima da cota de inundação</span>
+    </div>
+    <div>Estações sem cota oficial publicada aparecem em cinza azulado e não entram na contagem de normalidade.</div>
+    <h4>Tendência</h4>
+    <div>Variação do nível nas últimas 6 horas: elevação a partir de +5 cm, descida a partir de −5 cm, estável entre os dois. Em Volta Redonda a régua tem referência altimétrica distinta; a tendência usa a vazão (±15 m³/s em 6 h).</div>
+    <h4>Risco por município (CEMADEN-RJ)</h4>
+    <div>Os níveis de risco hidrológico e de deslizamento de cada município vêm do painel de monitoramento do CEMADEN-RJ (Defesa Civil do Estado). São conceitos diferentes do nível das estações: o risco hidrológico do CEMADEN-RJ considera chuva e resposta da bacia, incluindo alagamentos e enxurradas em córregos sem régua. Por isso um município pode estar em risco Alto com o rio principal ainda abaixo da cota de atenção.</div>
+    <div style="margin-top:6px">A correspondência entre as cores do mapa do CEMADEN-RJ e os níveis foi feita pela legenda do painel (amarelo Baixo, laranja Moderado, vermelho Alto, roxo Muito alto).</div>
+    <h4>Regiões hidrográficas e afluentes</h4>
+    <div>As 9 regiões hidrográficas seguem a Resolução CERHI-RJ 107/2013. Municípios inteiros numa região usam o limite municipal do IBGE. Nos municípios divididos entre duas regiões, o limite é uma estimativa do divisor de águas, feita a partir da rede de drenagem do HydroRIVERS; a delimitação oficial em escala 1:50.000 é a do INEA (Anexo II). As áreas calculadas ficam próximas das oficiais.</div>
+    <div style="margin-top:6px">Os afluentes nomeados formam a hierarquia da aba "Bacias e rios" (rio principal, afluente, subafluente). Os demais cursos d'água aparecem como afluentes sem nome, com espessura pela ordem de Strahler; ao passar o mouse, o mapa informa para qual rio nomeado cada um drena.</div>
+    <h4>Camadas do mapa</h4>
+    <div>O painel "Camadas", no canto superior direito do mapa, liga e desliga cada elemento de forma independente, como num CAD: preenchimento dos municípios (risco hidrológico, deslizamento, região hidrográfica ou nenhum, com opacidade ajustável), limites municipais, limites e nomes das regiões hidrográficas, rios principais, costeiros, afluentes e seus nomes, estações e previsão de chuva. Nomes aparecem a partir do zoom indicado. Os atalhos Padrão, Só limites e Tudo aplicam conjuntos prontos, e a escolha fica salva neste navegador.</div>
+    <h4>Municípios expostos</h4>
+    <div>Para cada estação são listados os municípios a jusante no mesmo rio, que recebem a onda de cheia depois dela. Para cada rio são listados os municípios ribeirinhos no RJ.</div>
+    <h4>Fontes</h4>
+    <ul>
+      <li>Estações: 39 réguas telemétricas no RJ e nas cabeceiras mineiras. Além da rede básica (ANA/SGB), entram réguas a jusante de usinas operadas por empresas do setor elétrico, com cota local; o nível delas também reflete a operação das usinas. Réguas de reservatório e de montante de barragem foram excluídas.</li>
+      <li>Níveis e vazões: <a href="https://www.snirh.gov.br/" target="_blank">ANA, Rede Hidrometeorológica Nacional (telemetria)</a>, leituras de 15 em 15 minutos.</li>
+      <li>Cotas de atenção, alerta e inundação: SGB, <a href="https://rigeo.sgb.gov.br/bitstream/doc/24904/1/relatorio_anual_2024_sah_muriae.pdf" target="_blank">SAH Muriaé</a> e <a href="https://rigeo.sgb.gov.br/jspui/bitstream/doc/25709/1/relatorio_anual_2025_pomba.pdf" target="_blank">SAH Pomba</a>.</li>
+      <li>Traçados da bacia do Paraíba do Sul: HydroRIVERS v1.0 (Lehner e Grill, 2013), CC BY 4.0; vazões médias de longo prazo do RiverATLAS.</li>
+      <li>Risco por município: <a href="https://painelcemadenrj.defesacivil.rj.gov.br/monitoramento/v2/mapa/" target="_blank">painel CEMADEN-RJ</a>, Defesa Civil RJ, consulta de ${D.cemaden.ts}.</li>
+      <li>Avisos meteorológicos: <a href="https://alertas2.inmet.gov.br/" target="_blank">INMET</a>, avisos ativos, ${D.inmet_txt.split('Consulta de ')[1] || ''}</li>
+      <li>Previsão para a capital: modelos GFS, ECMWF e ICON pelo <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a>, consulta de ${D.windguru.ts}.</li>
+      <li>Chuva na capital: <a href="https://www.sistema-alerta-rio.com.br/" target="_blank">Alerta Rio</a>, Prefeitura do Rio, 33 estações (acumulados de 15 min, 1, 3, 4, 24 e 96 h), consulta de ${D.plu && D.plu.ar_ts ? D.plu.ar_ts : '—'}.</li>
+      <li>Chuva medida: <a href="https://mapainterativo.cemaden.gov.br/" target="_blank">CEMADEN</a>, rede nacional de pluviômetros automáticos (acumulados de 1 a 96 h por estação, coordenadas do cadastro do mapa interativo), consulta de ${D.plu ? D.plu.ts : '—'}.</li>
+      <li>Chuva prevista: <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a> (modelo de melhor ajuste), consulta de ${D.forecast.ts}. Não é previsão oficial.</li>
+      <li>Regiões hidrográficas: <a href="https://www.inea.rj.gov.br/wp-content/uploads/2019/02/Res_CERHI-RJ_107_2013.pdf" target="_blank">Resolução CERHI-RJ 107/2013</a>.</li>
+      <li>Limites municipais: IBGE. Continente e divisas: Natural Earth.</li>
+    </ul>
+    <h4>Limitações</h4>
+    <ul>
+      <li>Retrato de ${D.gerado_txt} (rios até ${D.updated.split("até ")[1] || "—"}, CEMADEN-RJ ${D.cemaden.ts.slice(11)}, previsão ${D.forecast.ts.slice(11)}). Use o botão Atualizar para buscar versões mais novas.</li>
+      <li>Sem dados do INEA (Alerta de Cheias): rios da Baixada, Serra e Região dos Lagos estão sem nível.</li>
+      <li>Barra Mansa, Volta Redonda e Paraíba do Sul não têm cota oficial publicada para a régua da ANA.</li>
+      <li>Rios costeiros com traçado esquemático, apenas para orientação.</li>
+      <li>Ferramenta de apoio. Decisão operacional deve ser confirmada no INEA, no SGB (SACE) e na Defesa Civil municipal.</li>
+    </ul></div>`;
+}
+
+// ---------- detail ----------
+function openDetail(html){
+  document.querySelectorAll('.view').forEach(v => v.style.display = 'none');
+  $('tabs').style.display = 'none';
+  const d = $('detail'); d.innerHTML = `<button class="back" id="bk">‹ Voltar</button>` + html; d.classList.add('on'); d.scrollTop = 0;
+  $('bk').onclick = closeDetail;
+}
+function closeDetail(){
+  $('detail').classList.remove('on');
+  $('tabs').style.display = '';
+  document.querySelectorAll('.view').forEach(v => v.style.display = '');
+  clearSel();
+}
+function clearSel(){
+  if (selRiver){ const o = rivers[selRiver]; o.line.setStyle({...o.style, weight:o.w}); selRiver = null; }
+  if (selRH){ rhLayers[selRH]._line.setStyle(mode === 'rh' ? {weight:1.8} : {weight:1.7}); selRH = null; }
+  if (selMun){ const l = munLayers[selMun]; selMun = null; l.setStyle(munStyle(l.feature)); }
+  bgLines.forEach(l => { if (l._hl){ l.setStyle({color:css('--riverBg'), weight:l._w, opacity:.75}); l._hl = false; } });
+  if (selStation){ markers[selStation].getElement()?.querySelector('.mkc')?.classList.remove('sel'); selStation = null; }
+  renderStations(); renderMuns($('v-mu').querySelector('input')?.value || ''); renderRivers($('v-rv').querySelector('input')?.value || '');
+}
+
+function gauge(s){
+  if (!s.cotas || s.now == null) return '';
+  const [a, al, i] = s.cotas, top = Math.max(i * 1.12, s.now * 1.05), p = v => v / top * 100;
+  return `<div class="gauge">
+    <div class="gtrack"><div style="width:${p(a)}%;background:${col('normal')}"></div><div style="width:${p(al)-p(a)}%;background:${col('atencao')}"></div>
+    <div style="width:${p(i)-p(al)}%;background:${col('alerta')}"></div><div style="flex:1;background:${col('inundacao')}"></div></div>
+    <div class="gmark" style="left:calc(${p(s.now)}% - 1px)"></div>
+    <div class="gticks num"><span style="left:${p(a)}%">Atenção<br>${M(a)} m</span><span style="left:${p(al)}%">Alerta<br>${M(al)} m</span><span style="left:${p(i)}%">Inundação<br>${M(i)} m</span></div>
+  </div>`;
+}
+function spark(s){
+  if (s.d24 == null || s.d6 == null) return '';
+  const pts = [[-24, s.now - s.d24], [-6, s.now - s.d6], [0, s.now]];
+  const vals = pts.map(p => p[1]).concat(s.max24 != null ? [s.max24] : []);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const att = s.cotas ? s.cotas[0] : null;
+  const showAtt = att != null && att <= hi + (hi - lo) * 1.5 + 30;
+  if (showAtt) hi = Math.max(hi, att);
+  const pad = (hi - lo) * .15 || 10; lo -= pad; hi += pad;
+  const W = 360, H = 70, L0 = 34, R0 = 8, T0 = 6, B0 = 16;
+  const x = t => L0 + (t + 24) / 24 * (W - L0 - R0), y = v => T0 + (hi - v) / (hi - lo) * (H - T0 - B0);
+  const path = pts.map((p,k) => (k ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1)).join(' ');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    ${showAtt ? `<line x1="${L0}" x2="${W-R0}" y1="${y(att)}" y2="${y(att)}" stroke="${col('atencao')}" stroke-dasharray="4 3" stroke-width="1.2"/><text x="${W-R0}" y="${y(att)-3}" text-anchor="end">atenção ${M(att)} m</text>` : ''}
+    <path d="${path}" fill="none" stroke="${css('--river')}" stroke-width="2"/>
+    ${pts.map(p => `<circle cx="${x(p[0])}" cy="${y(p[1])}" r="2.8" fill="${css('--river')}"/>`).join('')}
+    <text x="${L0-4}" y="${y(hi-pad)+3}" text-anchor="end">${M(hi-pad)}</text><text x="${L0-4}" y="${y(lo+pad)+3}" text-anchor="end">${M(lo+pad)}</text>
+    <text x="${x(-24)}" y="${H-3}" text-anchor="start">−24 h</text><text x="${x(-6)}" y="${H-3}" text-anchor="middle">−6 h</text><text x="${x(0)}" y="${H-3}" text-anchor="end">agora</text>
+  </svg>`;
+}
+
+function showStation(code, fly){
+  const s = D.stations.find(x => x.code === code);
+  clearSel(); selStation = code;
+  markers[code].getElement()?.querySelector('.mkc')?.classList.add('sel');
+  if (fly) map.flyTo([s.lat, s.lon], Math.max(map.getZoom(), 9.5), {duration:.6});
+  const tr = s.trend ? TR[s.trend] : null;
+  const html = `
+    <div class="dh"><div class="ey">Estação fluviométrica · ANA ${s.code}</div><h2>${s.name}</h2>
+      <div class="sub">${s.river} · ${s.mun}${s.approx ? ' · posição aproximada' : ''}${s.rh ? ` · <a class="lnk" data-rh="${s.rh}">RH ${s.rh} ${rhName(s.rh)}</a>` : ' · fora do RJ'}</div>
+      <div style="margin-top:8px"><span class="pill" style="background:${col(s.status)}">${ST[s.status].t}</span></div></div>
+    <div class="hero"><div><span class="big num">${M(s.now)}</span> <span class="unit">${s.now != null ? 'm' : ''}</span></div>
+      ${tr ? `<div class="tr ${tr.k}">${tr.s} ${tr.t}</div>` : ''}</div>
+    ${gauge(s)}
+    <div class="grid">
+      <div class="cell"><div class="l">Variação 6 h</div><div class="v num">${CM(s.d6)}</div></div>
+      <div class="cell"><div class="l">Variação 24 h</div><div class="v num">${CM(s.d24)}</div></div>
+      <div class="cell"><div class="l">Vazão</div><div class="v num">${s.q != null ? fmt.format(Math.round(s.q))+' m³/s' : '—'}</div></div>
+    </div>
+    ${s.rain24 != null ? `<div class="blk"><h3>Chuva medida na estação</h3><p class="num">${s.rain24.toLocaleString('pt-BR',{maximumFractionDigits:1})} mm nas últimas 24 h</p></div>` : ''}
+    ${s.d24 != null ? `<div class="blk"><h3>Evolução nas últimas 24 h</h3>${spark(s)}</div>` : ''}
+    <div class="blk"><h3>Folga para a cota de atenção</h3><p class="num">${s.margin == null ? 'Sem cota de referência oficial publicada para esta régua.' : s.margin < 0 ? `<b>${M(-s.margin)} m acima</b> da cota de atenção (nível em ${Math.round(s.pct*100)}% dela)` : `<b>${M(s.margin)} m</b> (nível em ${Math.round(s.pct*100)}% da cota de atenção)`}</p></div>
+    <div class="blk"><h3>Municípios a jusante que podem ser afetados</h3><div class="tags">${s.down.map(c => `<span class="tag">${c}</span>`).join('')}</div></div>
+    <div class="blk"><p class="note">Última leitura: ${s.t}${s.age != null && s.age > 3 ? ` <b style="color:var(--hi)">(há ${Math.round(s.age)} h, estação sem transmissão recente)</b>` : ''}. Pico nas últimas 24 h: ${s.max24 != null ? M(s.max24)+' m' : '—'}. Fonte do nível: ANA (telemetria)${s.net === 'SE' ? ', régua operada por empresa do setor elétrico a jusante de usina: o nível também reflete a operação da usina' : s.net === 'RHN' ? ', Rede Hidrometeorológica Nacional' : ''}. ${s.cotas ? 'Cotas: SGB, SAH ' + (s.river.includes('Pomba') ? 'Pomba' : 'Muriaé') + '.' : ''}</p></div>`;
+  openDetail(html);
+  bindLinks();
+}
+
+function showRiver(name, fly){
+  clearSel(); selRiver = name;
+  const o = rivers[name], r = o.r;
+  o.line.setStyle({color:css('--hi'), weight:o.w + 2.5, dashArray: r.exact ? null : '7 5'}); o.line.bringToFront();
+  let nTrib = 0;
+  bgLines.forEach(l => { if (l._to === name){ l.setStyle({color:css('--hi'), opacity:.55, weight:l._w + .4}); l._hl = true; nTrib++; } });
+  if (fly) map.flyToBounds(o.line.getBounds(), {padding:[40,40], duration:.6, maxZoom:11});
+  const st = riverStatus(o);
+  const stList = o.stations.length ? o.stations.map(s => {
+    const tr = s.trend ? TR[s.trend] : null;
+    return `<div class="mini" data-c="${s.code}"><span class="sd" style="background:${col(s.status)}"></span><div><b>${s.name}</b><div class="sr">${s.mun}</div></div>
+      <div class="m num"><b>${M(s.now)}</b>${s.now != null ? ' m' : ''}<div class="sr ${tr ? tr.k : ''}">${tr ? tr.s + ' ' + tr.t.toLowerCase() : 'sem tendência'}</div></div></div>`;
+  }).join('') : `<p class="note">Sem estação telemétrica com dados públicos neste rio nesta versão. Consulte o INEA (Alerta de Cheias).</p>`;
+  const html = `
+    <div class="dh"><div class="ey">${r.exact ? 'Curso d’água' : 'Curso d’água · traçado esquemático'} · Bacia ${r.basin}</div><h2>${r.name}</h2>
+      ${st ? `<div style="margin-top:8px"><span class="pill" style="background:${col(st)}">${ST[st].t}</span></div>` : ''}</div>
+    ${r.exact ? `<div class="grid">
+      <div class="cell"><div class="l">Extensão</div><div class="v num">${fmt.format(r.len_km)} km</div></div>
+      <div class="cell"><div class="l">Área drenada</div><div class="v num">${fmt.format(r.area_km2)} km²</div></div>
+      <div class="cell"><div class="l">Vazão média</div><div class="v num">${fmt.format(r.q)} m³/s</div></div></div>` : ''}
+    <div class="blk"><h3>Rede hidrográfica</h3>
+      <p><span style="color:var(--muted)">Deságua em:</span> ${r.parent ? `<a class="lnk" data-r="${r.parent}">${r.parent}</a>` : (r.mouth || '—')}</p>
+      <p style="margin-top:4px"><span style="color:var(--muted)">Afluentes nomeados:</span> ${r.tribs.length ? r.tribs.map(t => `<a class="lnk" data-r="${t}">${t}</a>`).join(', ') : 'nenhum nesta versão'}</p>
+      ${r.exact ? `<p style="margin-top:4px"><span style="color:var(--muted)">Afluentes sem nome na base:</span> ${nTrib} trechos, destacados no mapa</p>` : ''}
+      <div class="tags" style="margin-top:8px">${r.rh.map(k => `<span class="tag rh lnk2" data-rh="${k}" style="border-left-color:${RHC[k]};cursor:pointer">RH ${k} · ${rhName(k)}</span>`).join('')}</div></div>
+    <div class="blk"><h3>Estações de monitoramento</h3>${stList}</div>
+    ${r.cities?.length ? `<div class="blk"><h3>Municípios ribeirinhos no RJ</h3><div class="tags">${r.cities.map(c => `<span class="tag">${c}</span>`).join('')}</div></div>` : ''}
+    <div class="blk"><h3>Descrição</h3><p>${r.desc}</p></div>
+    <div class="blk"><p class="note">${r.exact ? 'Extensão, área e vazão média de longo prazo na foz, pelo modelo HydroRIVERS/RiverATLAS (resolução ~500 m). Podem diferir dos valores oficiais.' : 'Traçado desenhado a partir de localidades conhecidas. Use apenas para orientação geral.'}</p></div>`;
+  openDetail(html);
+  $('detail').querySelectorAll('.mini').forEach(el => el.onclick = () => showStation(el.dataset.c, true));
+  bindLinks();
+}
+function bindLinks(){
+  $('detail').querySelectorAll('[data-r]').forEach(el => el.onclick = () => showRiver(el.dataset.r, true));
+  $('detail').querySelectorAll('[data-rh]').forEach(el => el.onclick = () => showRH(el.dataset.rh, true));
+}
+function showRH(k, fly){
+  clearSel(); selRH = k;
+  const f = D.rh.features.find(x => x.properties.rh === k), p = f.properties, lay = rhLayers[k];
+  lay._line.setStyle({weight:3.5});
+  if (fly) map.flyToBounds(lay.getBounds(), {padding:[30,30], duration:.6});
+  const rs = Object.values(rivers).map(o => o.r).filter(r => r.rh.includes(k)).sort((a,b) => (b.area_km2||0)-(a.area_km2||0));
+  const ss = D.stations.filter(s => s.rh === k);
+  const html = `
+    <div class="dh"><div class="ey">Região hidrográfica · Resolução CERHI-RJ 107/2013</div><h2><span class="sd" style="background:${RHC[k]};width:12px;height:12px;border-radius:2px"></span>RH ${k} · ${p.nome}</h2></div>
+    <div class="grid">
+      <div class="cell"><div class="l">Área no RJ</div><div class="v num">${fmt.format(p.area)} km²</div></div>
+      <div class="cell"><div class="l">Municípios</div><div class="v num">${p.total.length + p.parcial.length}</div></div>
+      <div class="cell"><div class="l">Estações</div><div class="v num">${ss.length}</div></div></div>
+    <div class="blk"><h3>Principais bacias</h3><p>${p.bacias}</p></div>
+    <div class="blk"><h3>Rios no mapa</h3>${rs.length ? `<div class="tags">${rs.map(r => `<span class="tag lnk2" data-r="${r.name}" style="cursor:pointer">${r.name}</span>`).join('')}</div>` : '<p class="note">Sem rio detalhado nesta versão.</p>'}</div>
+    ${ss.length ? `<div class="blk"><h3>Estações de monitoramento</h3>${ss.map(s => { const tr = s.trend ? TR[s.trend] : null; return `<div class="mini" data-c="${s.code}"><span class="sd" style="background:${col(s.status)}"></span><div><b>${s.name}</b><div class="sr">${s.river}</div></div><div class="m num"><b>${M(s.now)}</b>${s.now != null ? ' m' : ''}<div class="sr ${tr ? tr.k : ''}">${tr ? tr.s + ' ' + tr.t.toLowerCase() : 'sem tendência'}</div></div></div>`; }).join('')}</div>` : ''}
+    <div class="blk"><h3>Municípios integralmente na região</h3><div class="tags">${p.total.map(m => `<span class="tag">${m}</span>`).join('')}</div>
+      ${p.parcial.length ? `<h3 style="margin-top:12px">Municípios parcialmente na região</h3><div class="tags">${p.parcial.map(m => `<span class="tag" style="border-style:dashed">${m}</span>`).join('')}</div>` : ''}</div>
+    <div class="blk"><p class="note">Composição municipal conforme Anexo I da Resolução CERHI-RJ 107/2013. Nos municípios divididos entre duas regiões, o limite desenhado é uma estimativa do divisor de águas feita a partir da rede de drenagem; a delimitação oficial está no Anexo II (escala 1:50.000, INEA).</p></div>`;
+  openDetail(html);
+  $('detail').querySelectorAll('.mini').forEach(el => el.onclick = () => showStation(el.dataset.c, true));
+  bindLinks();
+}
+</script>
+</body>
+</html>
