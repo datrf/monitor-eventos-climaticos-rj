@@ -186,6 +186,8 @@ def inmet(d):
     d['inmet'] = [{k: v for k, v in a.items() if not k.startswith('_')} for a in out]
     d['inmet_calor'] = [dict(id=a['id'], tipo=a['tipo'], cor=a['_cor'], nv=a['_nv'], vig=a['_vig'], ini=a['ini'], fim=a['fim'], ms=a['_ms'])
                         for a in out if re.search(r'calor|umidade', a['tipo'], re.I)]
+    d['inmet_vento'] = [dict(id=a['id'], tipo=a['tipo'], cor=a['_cor'], nv=a['_nv'], vig=a['_vig'], ini=a['ini'], fim=a['fim'], ms=a['_ms'])
+                        for a in out if re.search(r'vendaval|vento', a['tipo'], re.I)]
     d['inmet_laranja'] = sorted(lar)
     d['inmet_txt'] = txt + f' Consulta de {NOW:%d/%m %Hh%M}.'
     d['_inmet_top'] = (vig[0]['_cor'], len(vig[0]['_ms'])) if vig else None
@@ -258,7 +260,7 @@ def om_heat(points):
     out = []
     for i in range(0, len(points), 50):
         ch = points[i:i+50]
-        url = ('https://api.open-meteo.com/v1/forecast?hourly=temperature_2m,relative_humidity_2m&timezone=America%2FSao_Paulo&forecast_days=4'
+        url = ('https://api.open-meteo.com/v1/forecast?hourly=temperature_2m,relative_humidity_2m,wind_gusts_10m&timezone=America%2FSao_Paulo&forecast_days=4'
                f'&latitude={",".join(str(p[0]) for p in ch)}&longitude={",".join(str(p[1]) for p in ch)}')
         j = get(url).json(); out += j if isinstance(j, list) else [j]
     days = [(NOW + dt.timedelta(days=k)).strftime('%Y-%m-%d') for k in range(4)]
@@ -272,7 +274,8 @@ def om_heat(points):
             his = [heat_index(h['temperature_2m'][i], h['relative_humidity_2m'][i]) for i in ii]
             hmax = max(v for v in his if v is not None)
             rhmin = min(h['relative_humidity_2m'][i] for i in ii if h['relative_humidity_2m'][i] is not None)
-            row.append([round(tmax, 1), round(hmax, 1), round(rhmin), hcat(hmax)])
+            gm = max([h['wind_gusts_10m'][i] or 0 for i in ii], default=0)
+            row.append([round(tmax, 1), round(hmax, 1), round(rhmin), hcat(hmax), round(gm)])
         res.append(row)
     return res
 
@@ -322,6 +325,35 @@ def focos(d):
                   q['code'], q['desc'], round(km, 1), round((utc - c['t']).total_seconds() / 3600, 1)])
     d['focos'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'), fonte='INPE, Programa Queimadas (focos de calor detectados por satélite, todos os satélites)', f=F, ndet=sum(c['n'] for c in cells.values()))
     return f'{len(F)} focos em 48 h'
+
+
+# ------------------------------------------------------------------ vento (grade para a animação)
+@source('vento (Open-Meteo)')
+def vento(d):
+    lo0, lo1, la0, la1, st = -45.0, -40.75, -20.5, -23.5, 0.25   # oeste→leste, norte→sul
+    nx = int(round((lo1 - lo0) / st)) + 1; ny = int(round((la0 - la1) / st)) + 1
+    pts = [(round(la0 - j * st, 3), round(lo0 + i * st, 3)) for j in range(ny) for i in range(nx)]
+    raw = []
+    for k in range(0, len(pts), 100):
+        ch = pts[k:k+100]
+        url = ('https://api.open-meteo.com/v1/forecast?hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&timezone=America%2FSao_Paulo&forecast_days=2'
+               f'&latitude={",".join(str(p[0]) for p in ch)}&longitude={",".join(str(p[1]) for p in ch)}')
+        j = get(url).json(); raw += j if isinstance(j, list) else [j]
+    t = raw[0]['hourly']['time']; st0 = NOW.strftime('%Y-%m-%dT%H:00')
+    i0 = t.index(st0) if st0 in t else 0
+    steps = [i0 + h for h in (0, 6, 12, 24) if i0 + h < len(t)]
+    U, V, G = [], [], []
+    for i in steps:
+        u, v, g = [], [], []
+        for x in raw:
+            sp = x['hourly']['wind_speed_10m'][i] or 0; di = x['hourly']['wind_direction_10m'][i] or 0; gu = x['hourly']['wind_gusts_10m'][i] or 0
+            a = math.radians(di)   # direção de onde o vento vem
+            u.append(round(-sp * math.sin(a), 1)); v.append(round(-sp * math.cos(a), 1)); g.append(round(gu * 3.6))
+        U.append(u); V.append(v); G.append(g)
+    d['vento'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'), fonte='Open-Meteo (modelo de melhor ajuste), vento a 10 m',
+                      t=[t[i][8:10] + '/' + t[i][5:7] + ' ' + t[i][11:13] + 'h' for i in steps], lbl=['Agora', '+6 h', '+12 h', '+24 h'][:len(steps)],
+                      grid=dict(lo1=lo0, la1=la0, dx=st, dy=st, nx=nx, ny=ny), u=U, v=V, g=G)
+    return f'{len(pts)} pontos, {len(steps)} horários'
 
 # ------------------------------------------------------------------ sirenes (experimental)
 @source('sirenes')
@@ -469,13 +501,20 @@ def alerts(d):
         nf = [f for f in FO if f[12] <= 24 and o['cell'].buffer(0.01).contains(Point(f[1], f[0]))]
         if nf: c.append(f"{len(nf)} foco{'s' if len(nf) > 1 else ''} de incêndio (INPE) na área nas últimas 24 h")
         o['ccond'] = c; o['cnivel'] = 2 if len(c) >= 2 else 1 if c else 0
+        w = []; gm = max([o.get('gust') or 0] + [x[4] for x in h if len(x) > 4])
+        o['vg'] = gm
+        if gm >= 60: w.append(f"rajada de até {gm:.0f} km/h prevista em 48 h" + (' (faixa de grande perigo do INMET)' if gm >= 100 else ' (faixa de perigo do INMET, 60 a 100 km/h)'))
+        AVV = d.get('inmet_vento') or []
+        av = [a for a in AVV if (a['vig'] or a['ini'][:5] == (NOW + dt.timedelta(days=1)).strftime('%d/%m')) and set(a['ms']) & set(o['munis'])]
+        if av: w.append(f"aviso {av[0]['cor']} do INMET ({av[0]['tipo'].lower()}) até {av[0]['fim']}")
+        o['vcond'] = w; o['vnivel'] = 2 if (len(w) >= 2 or gm >= 100) else 1 if w else 0
     AD = {o['code']: o for o in A}
     for u in d['obm']['u']:
         o = AD.get(u['c'])
         if not o: continue
         u.update(nv=o['nivel'], w=o['watch'], cond=o['cond'], ab=o['alert_by'], p4=o['p4'], p4t=o['p4t'], p24=o['p24'], a72=o['a72'], mu=o['munis'],
                  hid=o['hid'], geo=o['geo'], g=o['gust'], grd=o['grd'], gt=o.get('grd_txt') if o['nivel'] else None, gs=o.get('grd_sug') if o['nivel'] else None,
-                 cn=o['cnivel'], cc=o['ccond'], chi=o['chi'], crh=o['crh'])
+                 cn=o['cnivel'], cc=o['ccond'], chi=o['chi'], crh=o['crh'], vn=o['vnivel'], vc=o['vcond'], vg=o['vg'])
     d['obm']['ts'] = NOW.strftime('%d/%m/%Y %H:%M')
 
 # ------------------------------------------------------------------ impacto
@@ -586,7 +625,7 @@ def texts(d):
 
 def main():
     d = load_base()
-    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, sirenes, cemadenrj): fn(d)
+    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, vento, sirenes, cemadenrj): fn(d)
     try: alerts(d); STATUS['quartéis e GRD'] = 'ok'
     except Exception as e: STATUS['quartéis e GRD'] = 'falhou: ' + str(e)[:100]; log('FAIL alerts', repr(e))
     try: impact(d); STATUS['impacto'] = 'ok'

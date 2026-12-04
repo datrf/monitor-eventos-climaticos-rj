@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Monitor de Eventos Climáticos · RJ</title>
 <link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="vel/leaflet-velocity.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -469,14 +470,14 @@ table.ht{width:100%;table-layout:fixed}table.ht td,table.ht th{padding:6px 8px;w
     <div class="grab" id="grab" title="Arraste para cima ou para baixo"></div>
     <div class="tabs" id="tabs">
       <button class="tab on" data-v="v-st">Estações</button>
-      <button class="tab" data-v="v-bo">Boletim</button><button class="tab" data-v="v-imp">Impacto</button><button class="tab" data-v="v-ch">Chuva</button><button class="tab" data-v="v-cal">Calor</button>
+      <button class="tab" data-v="v-bo">Boletim</button><button class="tab" data-v="v-imp">Impacto</button><button class="tab" data-v="v-ch">Chuva</button><button class="tab" data-v="v-cal">Calor</button><button class="tab" data-v="v-ven">Vento</button>
       <button class="tab" data-v="v-mu">Municípios</button>
       <button class="tab" data-v="v-rv">Bacias</button>
       <button class="tab" data-v="v-doc">Fontes</button>
     </div>
     <div class="view on" id="v-st"></div>
     <div class="view" id="v-rv"></div>
-    <div class="view" id="v-bo"></div><div class="view" id="v-imp"></div><div class="view" id="v-ch"></div><div class="view" id="v-cal"></div>
+    <div class="view" id="v-bo"></div><div class="view" id="v-imp"></div><div class="view" id="v-ch"></div><div class="view" id="v-cal"></div><div class="view" id="v-ven"></div>
     <div class="view" id="v-mu"></div>
     <div class="view" id="v-doc"></div>
     <div class="detail" id="detail"></div>
@@ -485,6 +486,7 @@ table.ht{width:100%;table-layout:fixed}table.ht td,table.ht th{padding:6px 8px;w
   <div class="tapcard" id="tapCard" hidden><button class="x" type="button" aria-label="Fechar">×</button><div class="tc"></div><button class="go" type="button" hidden>Ver detalhes</button></div>
 </div>
 <script src="leaflet.js"></script>
+<script src="vel/leaflet-velocity.min.js"></script>
 <script src="risk/risk.js"></script>
 <script src="risk/tools.js"></script>
 <script>
@@ -538,6 +540,7 @@ const LDEF = [
   ['Hidrografia', [['rvm','Rios principais (traçado modelado)',true],['rvc','Rios costeiros (esquemático)',true],['rvb','Afluentes sem nome',true],['rvn','Nomes dos rios',false,8]]],
   ['Quartéis CBMERJ', [['obm','Quartéis com área de atuação',true],['obmn','Nomes dos quartéis',false,9],['obma','Áreas de atuação (quartel mais próximo)',false],['obme','Unidades especializadas (CBA VIII e X)',true]]],
   ['Saúde', [['hosp','Hospitais (CNES · leitos e UTI)',false],['upa','Pronto atendimento e UPA 24 h',false]]],
+  ['Vento', [['wind','Vento previsto animado (Open-Meteo)',false],['vq','Quartéis em alerta de vento',true]]],
   ['Calor e fogo', [['heat','Sensação térmica prevista (índice de calor)',false],['fire','Focos de incêndio · INPE, últimas 48 h',true],['cq','Quartéis em alerta de calor e fogo',true]]],
   ['Risco e impacto', [['imp','Área de impacto (5 km dos pluviômetros com chuva forte)',true],['fcu','Favelas e comunidades urbanas (IBGE)',false,10]]],
   ['Monitoramento', [['st','Estações de nível · rede básica ANA/SGB',true],['stse','Réguas a jusante de usinas (setor elétrico)',true],['stn','Nomes das estações',true,8.75],['plu','Chuva medida · pluviômetros CEMADEN',true],['sir','Sirenes de alerta (CEMADEN-RJ)',true],['rain','Chuva prevista (Open-Meteo)',false],['wg','Windguru (capital)',false]]],
@@ -587,12 +590,13 @@ function munStyle(f){
   const p = f.properties, line = dark ? '#0f1418' : '#ffffff';
   if (mode === 'hid' || mode === 'geo') return {stroke:false, color:line, weight:0, fillColor:RISK[mode === 'hid' ? p.hid : p.geo].c, fillOpacity:fillOp};
   if (mode === 'vin') return {stroke:false, color:line, weight:0, fillColor:VC[vin(p.n).k].c, fillOpacity:fillOp};
+  if (mode === 'gust') { const h = heatOf(p.n); return {stroke:false, color:line, weight:0, fillColor:h && h[4] != null ? GC[gcat(h[4])].c : '#dcd8d0', fillOpacity:fillOp}; }
   if (mode === 'cal') { const h = heatOf(p.n); return {stroke:false, color:line, weight:0, fillColor:h ? HC[h[3]].c : '#dcd8d0', fillOpacity:fillOp}; }
   return {stroke:false, weight:0, fillColor:'#000', fillOpacity:0};
 }
 function munTip(p){
   const rhs = [...p.rh.t, ...p.rh.p].map(k => 'RH ' + k).join(', ');
-  if (mode === 'cal') { const x = (D.calor || {m:[]}).m.find(y => y[0] === p.n); if (x) return heatTip(x); }
+  if (mode === 'cal' || mode === 'gust') { const x = (D.calor || {m:[]}).m.find(y => y[0] === p.n); if (x) return mode === 'gust' ? gustTip(x) : heatTip(x); }
   return `<b>${p.n}</b><br>Risco hidrológico: <b style="color:${RISK[p.hid].c}">${RISK[p.hid].t}</b><br>Risco de deslizamento: ${RISK[p.geo].t}<br><span style="color:var(--muted)">${rhs}</span>`;
 }
 function updRhLbl(){}
@@ -618,6 +622,11 @@ function legendMode(){
       '';
   }
   if (mode === 'vin') return `<h5>Chuva medida nas últimas 6 h · ${D.plu ? D.plu.ts.slice(11) : ''}</h5>` + VORD.map(k => `<div class="row"><span class="rq" style="background:${VC[k].c}"></span>${VC[k].t}<span style="margin-left:auto;color:var(--muted)" class="num">${D.mun.features.filter(f => vin(f.properties.n).k === k).length}</span></div>`).join('') + '<div class="note" style="margin-top:4px">Forte: ≥ 10 mm em 1 h ou ≥ 25 mm em 6 h. Confirmada: ≥ 5 mm em 6 h.</div>';
+  if (mode === 'gust') { const C = D.calor; if (!C) return '<h5>Rajada máxima prevista</h5><div class="note">Ainda sem previsão coletada.</div>';
+    const cnt = [0,0,0,0]; C.m.forEach(x => { const h = x[3][CDAY]; if (h && h[4] != null) cnt[gcat(h[4])]++; });
+    return `<h5>Rajada máxima prevista · ${C.days[CDAY]}</h5><div class="cday">${C.days.map((d, k) => `<button type="button" onclick="setCday(${k})" class="${k === CDAY ? 'on' : ''}">${d}</button>`).join('')}</div>` +
+      [3,2,1,0].map(k => `<div class="row"><span class="rq" style="background:${GC[k].c}"></span>${GC[k].t}<span style="margin-left:auto;color:var(--muted)" class="num">${cnt[k]}</span></div>`).join('') +
+      '<div class="note" style="margin-top:4px">Faixas dos avisos de vendaval do INMET. Previsão Open-Meteo no ponto central do município.</div>'; }
   if (mode === 'cal') { const C = D.calor; if (!C) return '<h5>Sensação térmica prevista</h5><div class="note">Ainda sem previsão coletada.</div>';
     const cnt = [0,0,0,0,0]; C.m.forEach(x => { const h = x[3][CDAY]; if (h) cnt[h[3]]++; });
     return `<h5>Sensação térmica máxima prevista · ${C.days[CDAY]}</h5><div class="cday">${C.days.map((d, k) => `<button type="button" onclick="setCday(${k})" class="${k === CDAY ? 'on' : ''}">${d}</button>`).join('')}</div>` +
@@ -809,11 +818,12 @@ function init(){
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === b.dataset.v));
     if (b.dataset.v === 'v-ch' && !LY.plu.on) setLayer('plu', true);
     if (b.dataset.v === 'v-cal' && mode !== 'cal') setMode('cal');
+    if (b.dataset.v === 'v-ven') { if (mode !== 'gust') setMode('gust'); if (LY.wind && !LY.wind.on) setLayer('wind', true); }
     if (b.dataset.v === 'v-bo' && mode !== 'vin') setMode('vin');
     if (b.dataset.v === 'v-imp' && LY.imp && !LY.imp.on) setLayer('imp', true);
   });
 
-  renderStations(); renderMuns(); renderRivers(); renderDoc(); renderRain(); renderCalor(); renderBol(); if (window.renderImpact) renderImpact();
+  renderStations(); renderMuns(); renderRivers(); renderDoc(); renderRain(); renderCalor(); renderVento(); renderBol(); if (window.renderImpact) renderImpact();
 
   // ---- legend ----
   const leg = L.control({position:'bottomleft'});
@@ -837,7 +847,7 @@ function init(){
   leg.addTo(map);
 
   if (window.riskInit) riskInit();
-  heatInit();
+  heatInit(); windInit();
   // ---- painel de camadas ----
   const lc = L.control({position:'topright'});
   lc.onAdd = () => {
@@ -845,10 +855,10 @@ function init(){
     const sw = {base:'<i class="sq" style="background:var(--outer);border:1px solid var(--state)"></i>', munl:'<i class="ln" style="border-top:1px solid #5f5a50"></i>', munn:'<b class="tx">Aa</b>',
       rhl:'<i class="ln" style="border-top:2px dashed var(--ink)"></i>', rhn:'<b class="tx">RH</b>', rvm:'<i class="ln" style="border-top:3px solid var(--river)"></i>',
       rvc:'<i class="ln" style="border-top:3px dashed var(--sch)"></i>', rvb:'<i class="ln" style="border-top:1px solid var(--riverBg)"></i>', rvn:'<b class="tx" style="color:var(--river);font-style:italic">Aa</b>',
-      st:'<i class="dt" style="background:var(--ok)"></i>', stse:'<i class="dt" style="background:var(--nocota);border-style:dashed"></i>', stn:'<b class="tx">Aa</b>', obm:'<span class="tk sw1">'+TRUCK+'</span>', obmn:'<b class="tx">Aa</b>', obma:'<i class="ln" style="border-top:1px dashed #3b2f6b"></i>', obme:'<span class="tk sw1 e">'+TRUCK+'</span>', plu:'<i class="dt" style="background:#d4a514;width:9px;height:9px;border:1.5px solid #fff;box-shadow:0 0 0 1px #8a6d0b"></i>', rain:'<i class="dt" style="background:#3d8fd1;width:12px;height:12px"></i>', wg:'<i class="sq" style="background:#3d8fd1">W</i>', hosp:'<i class="hsw">+</i>', heat:'<i class="dt" style="background:#f2994a;border:1.5px solid #fff;box-shadow:0 0 0 1px #c46a1e"></i>', fire:'<span style="color:#d9480f;font-size:14px;line-height:1">▲</span>', cq:'<i class="dt" style="background:transparent;border:2.5px solid #d9480f;width:12px;height:12px"></i>', upa:'<i class="hsw u">+</i>', sir:'<i class="dt" style="background:#2b8a3e;border:1.5px solid #fff;box-shadow:0 0 0 1px #2b8a3e"></i>', imp:'<i class="dt" style="background:transparent;border:1.5px dashed #c92a2a"></i>', fcu:'<i class="sq" style="background:rgba(194,24,91,.15);border:1.5px solid #c2185b"></i>'};
+      st:'<i class="dt" style="background:var(--ok)"></i>', stse:'<i class="dt" style="background:var(--nocota);border-style:dashed"></i>', stn:'<b class="tx">Aa</b>', obm:'<span class="tk sw1">'+TRUCK+'</span>', obmn:'<b class="tx">Aa</b>', obma:'<i class="ln" style="border-top:1px dashed #3b2f6b"></i>', obme:'<span class="tk sw1 e">'+TRUCK+'</span>', plu:'<i class="dt" style="background:#d4a514;width:9px;height:9px;border:1.5px solid #fff;box-shadow:0 0 0 1px #8a6d0b"></i>', rain:'<i class="dt" style="background:#3d8fd1;width:12px;height:12px"></i>', wg:'<i class="sq" style="background:#3d8fd1">W</i>', hosp:'<i class="hsw">+</i>', wind:'<i class="ln" style="border-top:2px dotted #4263eb"></i>', vq:'<i class="dt" style="background:transparent;border:2.5px solid #4263eb;width:12px;height:12px"></i>', heat:'<i class="dt" style="background:#f2994a;border:1.5px solid #fff;box-shadow:0 0 0 1px #c46a1e"></i>', fire:'<span style="color:#d9480f;font-size:14px;line-height:1">▲</span>', cq:'<i class="dt" style="background:transparent;border:2.5px solid #d9480f;width:12px;height:12px"></i>', upa:'<i class="hsw u">+</i>', sir:'<i class="dt" style="background:#2b8a3e;border:1.5px solid #fff;box-shadow:0 0 0 1px #2b8a3e"></i>', imp:'<i class="dt" style="background:transparent;border:1.5px dashed #c92a2a"></i>', fcu:'<i class="sq" style="background:rgba(194,24,91,.15);border:1.5px solid #c2185b"></i>'};
     d.innerHTML = `<div class="lh"><b>Camadas</b><span class="tg">▾</span></div><div class="lb">
       <div class="lg"><div class="lgh">Preenchimento dos municípios</div>
-        ${[['hid','Risco hidrológico (CEMADEN-RJ)'],['geo','Risco de deslizamento (CEMADEN-RJ)'],['vin','Chuva medida em 6 h (pluviômetros)'],['cal','Sensação térmica prevista (calor)'],['rh','Região hidrográfica'],['srid','Risco de deslizamento por setor (CEPEDEC)'],['srin','Risco de inundação por setor (CEPEDEC)'],['sriv','Risco de incêndio em vegetação por setor (CEPEDEC)'],['none','Nenhum']].map(([k,t]) => `<label><input type="radio" name="fill" value="${k}" ${k === mode ? 'checked' : ''}> ${t}</label>`).join('')}
+        ${[['hid','Risco hidrológico (CEMADEN-RJ)'],['geo','Risco de deslizamento (CEMADEN-RJ)'],['vin','Chuva medida em 6 h (pluviômetros)'],['cal','Sensação térmica prevista (calor)'],['gust','Rajada máxima prevista (vento)'],['rh','Região hidrográfica'],['srid','Risco de deslizamento por setor (CEPEDEC)'],['srin','Risco de inundação por setor (CEPEDEC)'],['sriv','Risco de incêndio em vegetação por setor (CEPEDEC)'],['none','Nenhum']].map(([k,t]) => `<label><input type="radio" name="fill" value="${k}" ${k === mode ? 'checked' : ''}> ${t}</label>`).join('')}
         <div class="op">Opacidade <input type="range" min="0.15" max="1" step="0.05" value="${fillOp}"></div></div>
       ${LDEF.map(([g, items]) => `<div class="lg"><div class="lgh">${g}<a data-g="${g}">alternar</a></div>
         ${items.map(([id,t,,z]) => `<label><input type="checkbox" data-id="${id}" ${LY[id].on ? 'checked' : ''}> <span class="sw">${sw[id]||''}</span> ${t}${z ? `<span class="z" title="Aparece a partir deste nível de zoom">zoom ${z}+</span>` : ''}</label>`).join('')}</div>`).join('')}
@@ -1165,6 +1175,7 @@ function obmTip(u){
     (u.nv ? `<b style="color:${u.nv === 2 ? '#c92a2a' : '#b8860b'}">${NVT[u.nv]}</b><br>${u.cond.join('<br>')}<br>Alertar até: <b>${u.ab}</b>${u.gt ? `<br>GRD: <b>${u.gt}</b>` : ''}`
       : u.w ? '<b style="color:#6b6b6b">Em observação</b> (perto dos limites)' : 'Sem alerta') +
     (u.cn ? `<br><b style="color:#d9480f">Calor e fogo · nível ${u.cn}</b><br>${u.cc.join('<br>')}` : '') +
+    (u.vn ? `<br><b style="color:#4263eb">Vento · nível ${u.vn}</b><br>${u.vc.join('<br>')}` : '') +
     (u.imp ? `<span class="sub" style="color:#c92a2a">Impacto possível (raio de 5 km da chuva forte): ${fmt.format(u.imp.ridP)} pessoas em setor de risco muito alto de deslizamento, ${fmt.format(u.imp.rinP)} de inundação${u.imp.nfcu ? ', ' + u.imp.nfcu + ' comunidade(s)' : ''}.</span>` : '') +
     `<span class="sub">Previsão: ${fmm(u.p4)} mm em 4 h ${u.p4t ? `(pico ${u.p4t.slice(3)}h de ${u.p4t.slice(0,2)}/12)` : ''}, ${fmm(u.p24)} mm em 24 h. Solo: ${u.a72 == null ? 'sem pluviômetro' : fmm(u.a72) + ' mm em 72 h'}.</span><span class="sub">Clique para centralizar.</span>`;
 }
@@ -1333,7 +1344,7 @@ function heatStyle(){
   HMK.forEach(([x, mk]) => { const h = x[3][CDAY]; mk.setStyle({fillColor:h ? HC[h[3]].c : '#ccc', radius:h && h[3] >= 3 ? 11 : 9}); });
 }
 function heatOf(n){ const x = (D.calor || {m:[]}).m.find(y => y[0] === n); return x ? x[3][CDAY] : null; }
-function setCday(k){ CDAY = k; heatStyle(); renderCalor(); if (mode === 'cal') setMode('cal'); }
+function setCday(k){ CDAY = k; heatStyle(); renderCalor(); renderVento(); if (mode === 'cal' || mode === 'gust') setMode(mode); }
 function renderCalor(){
   const C = D.calor, F = D.focos, el = $('v-cal'); if (!el) return;
   if (!C) { el.innerHTML = '<div class="blk"><p class="note">A previsão de calor ainda não foi coletada. Ela aparece na próxima atualização automática.</p></div>'; return; }
@@ -1364,6 +1375,68 @@ function renderCalor(){
   el.querySelectorAll('[data-m]').forEach(t => t.onclick = () => showMun(t.dataset.m, true));
   el.querySelectorAll('[data-q]').forEach(t => t.onclick = () => showObm(t.dataset.q));
   el.querySelectorAll('[data-f]').forEach(t => t.onclick = () => { const f = FF[+t.dataset.f]; if (LY.fire && !LY.fire.on) setLayer('fire', true); map.flyTo([f[0], f[1]], 12); if (isMob()) sheet('peek'); });
+}
+
+// ---------- vento ----------
+const GC = [{t:'Abaixo de 40 km/h',c:'#cfd8dc'},{t:'40 a 60 km/h (amarelo INMET)',c:'#f2c94c'},{t:'60 a 100 km/h (laranja INMET)',c:'#f2994a'},{t:'100 km/h ou mais (vermelho INMET)',c:'#c92a2a'}];
+const gcat = g => g >= 100 ? 3 : g >= 60 ? 2 : g >= 40 ? 1 : 0;
+let WT = 0, WLY = null;
+function gustTip(x){
+  const [n,,,H] = x, h = H[CDAY], C = D.calor;
+  if (!h || h[4] == null) return `<b>${n}</b><br>Sem previsão de rajada para ${C.days[CDAY]}.`;
+  const av = (D.inmet_vento || []).filter(a => a.ms.includes(n));
+  return `<b>${n}</b> · ${C.days[CDAY]}<br>Rajada máxima prevista: <b style="color:${GC[gcat(h[4])].c === '#cfd8dc' ? 'inherit' : GC[gcat(h[4])].c}">${h[4]} km/h</b>` +
+    (av.length ? `<br><b style="color:#4263eb">Aviso INMET: ${av.map(a => a.tipo + ' (' + a.cor + ', ' + a.ini + ' a ' + a.fim + ')').join('; ')}</b>` : '') +
+    `<span class="sub">Previsão Open-Meteo a 10 m do solo, no ponto central do município. Vento de serra e brisa local podem não aparecer.</span>`;
+}
+function windData(k){
+  const V = D.vento, g = V.grid, hd = (n) => ({parameterCategory:2, parameterNumber:n, parameterUnit:'m.s-1', lo1:g.lo1, la1:g.la1, lo2:g.lo1 + (g.nx - 1) * g.dx, la2:g.la1 - (g.ny - 1) * g.dy, dx:g.dx, dy:g.dy, nx:g.nx, ny:g.ny, refTime:V.ts});
+  return [{header:hd(2), data:V.u[k]}, {header:hd(3), data:V.v[k]}];
+}
+function windInit(){
+  const vg = L.layerGroup();
+  if (D.vento && L.velocityLayer) {
+    map.createPane('wind').style.zIndex = 455; map.getPane('wind').style.pointerEvents = 'none';
+    WLY = L.velocityLayer({paneName:'wind', displayValues:!isMob(), displayOptions:{velocityType:'Vento', position:'bottomleft', emptyString:'Sem dado de vento', angleConvention:'bearingCW', speedUnit:'km/h', showCardinal:true},
+      data:windData(WT), minVelocity:0, maxVelocity:15, velocityScale:0.012, particleMultiplier:1/250, lineWidth:2,
+      colorScale:['#74c0fc','#4dabf7','#339af0','#4263eb','#7048e8','#ae3ec9','#e64980','#c92a2a']});
+    vg.addLayer(WLY);
+  }
+  const qg = L.layerGroup();
+  (D.obm.u || []).filter(u => u.vn).forEach(u => {
+    L.circleMarker([u.la, u.lo], {pane:'fire', radius:u.vn === 2 ? 20 : 17, weight:u.vn === 2 ? 3.5 : 2.5, color:'#4263eb', fill:false, dashArray:u.vn === 2 ? null : '4 3'})
+      .bindTooltip(`<b>${u.d}</b> · ${u.cba}<br><b style="color:#4263eb">Vento · nível ${u.vn}</b><br>${u.vc.join('<br>')}`, {className:'tt', direction:'top'})
+      .on('click', () => showObm(u.c)).addTo(qg);
+  });
+  regLayer('wind', vg); regLayer('vq', qg);
+}
+function setWt(k){ WT = k; if (WLY) WLY.setData(windData(k)); renderVento(); if (LY.wind && !LY.wind.on) setLayer('wind', true); }
+function windyUrl(){ const c = map.getCenter(); return `https://www.windy.com/?${c.lat.toFixed(3)},${c.lng.toFixed(3)},${Math.max(5, Math.min(12, Math.round(map.getZoom())))}`; }
+function renderVento(){
+  const el = $('v-ven'); if (!el) return;
+  const V = D.vento, C = D.calor, av = D.inmet_vento || [];
+  const Q = D.obm.u.filter(u => u.vn).sort((a, b) => b.vn - a.vn || (b.vg || 0) - (a.vg || 0));
+  const rows = C ? C.m.filter(x => x[3][CDAY] && x[3][CDAY][4] != null).sort((a, b) => b[3][CDAY][4] - a[3][CDAY][4]) : [];
+  el.innerHTML = `
+    <div class="blk"><h3>Vento previsto no mapa${V ? ' · ' + V.t[WT] : ''}</h3>
+      ${V ? `<div class="cday">${V.lbl.map((l, k) => `<button type="button" data-w="${k}" class="${k === WT ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <p class="note" style="margin-top:6px">Partículas animadas: direção e velocidade do vento a 10 m (cor do azul ao vermelho conforme a velocidade). Previsão Open-Meteo de ${V.ts}, grade de 0,25° (cerca de 25 km).</p>` : '<p class="note">A grade de vento ainda não foi coletada. Ela aparece na próxima atualização automática.</p>'}
+      <p style="margin-top:8px"><a class="lnk" id="wdy" href="#" target="_blank" rel="noopener"><b>Abrir esta área no Windy ↗</b></a></p></div>
+    <div class="blk" style="border-left:4px solid #4263eb"><h3>Avisos do INMET · vendaval e ventos costeiros</h3>
+      ${av.length ? av.map(a => `<p style="margin:2px 0"><b>${a.tipo}</b> · ${a.cor}${a.vig ? ' · <b>em vigor</b>' : ''} · ${a.ini} a ${a.fim} · ${a.ms.length >= 90 ? 'todo o estado' : a.ms.length + ' municípios'}</p>`).join('') : '<p class="note">Nenhum aviso de vendaval ou ventos costeiros para o RJ agora.</p>'}</div>
+    <div class="secth">Quartéis em alerta de vento · ${Q.length}</div>
+    ${Q.length ? `<table class="ht"><tbody>${Q.map(u => `<tr class="row" data-q="${u.c}"><td><span class="sn">${u.d}</span><div class="sr">${u.cba} · nível ${u.vn}</div></td><td style="font-size:12px">${u.vc.join('; ')}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="note" style="padding:8px 16px">Nenhum quartel em alerta de vento.</div>'}
+    <div class="note" style="padding:4px 16px 10px">Alerta por quartel, na área de atuação: rajada prevista de 60 km/h ou mais em 48 h (faixa laranja do INMET), ou aviso do INMET de vendaval ou ventos costeiros. Nível 2 com as duas condições ou rajada de 100 km/h ou mais. Critério de apoio, a validar pelo EMG. Uso: corte de árvore, destelhamento e salvamento no mar.</div>
+    ${C ? `<div class="secth">Municípios por rajada máxima prevista · ${C.days[CDAY]}</div>
+    <div class="cday" style="padding:0 16px">${C.days.map((d, k) => `<button type="button" data-k="${k}" class="${k === CDAY ? 'on' : ''}">${d}</button>`).join('')}</div>
+    <table class="ht"><tbody>${rows.slice(0, 25).map(x => { const g = x[3][CDAY][4]; return `<tr class="row" data-m="${x[0]}"><td><span class="sn">${x[0]}</span></td><td class="r num"><b style="color:${gcat(g) ? GC[gcat(g)].c : 'inherit'}">${g} km/h</b></td></tr>`; }).join('')}</tbody></table>
+    <div class="note" style="padding:10px 16px 16px">Os 25 municípios com maior rajada prevista no dia. Faixas dos avisos de vendaval do INMET: 40 a 60 km/h amarelo, 60 a 100 km/h laranja, acima de 100 km/h vermelho.</div>` : ''}`;
+  el.querySelectorAll('[data-w]').forEach(b => b.onclick = () => setWt(+b.dataset.w));
+  el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => setCday(+b.dataset.k));
+  el.querySelectorAll('[data-m]').forEach(t => t.onclick = () => showMun(t.dataset.m, true));
+  el.querySelectorAll('[data-q]').forEach(t => t.onclick = () => showObm(t.dataset.q));
+  const a = el.querySelector('#wdy'); if (a) a.onclick = () => { a.href = windyUrl(); };
 }
 // ---------- cartão ao tocar (celular) ----------
 const TAP = {t:0};
