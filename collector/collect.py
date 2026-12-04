@@ -20,6 +20,10 @@ S = requests.Session(); S.headers.update(UA)
 STATUS = {}  # fonte -> 'ok HHhMM' ou 'falhou: motivo'
 
 def log(*a): print(*a, flush=True)
+DBG = os.path.join(ROOT, 'debug'); os.makedirs(DBG, exist_ok=True)
+def dump(name, text):
+    try: open(os.path.join(DBG, name), 'w', encoding='utf-8').write(text)
+    except Exception: pass
 def hhmm(t): return t.strftime('%Hh%M')
 def get(url, **kw):
     last = None
@@ -82,7 +86,7 @@ def cemaden(d):
 # ------------------------------------------------------------------ Alerta Rio
 @source('Alerta Rio')
 def alertario(d):
-    j = get('https://websempre.rio.rj.gov.br/json/chuvas').json()
+    r = get('https://websempre.rio.rj.gov.br/json/chuvas'); dump('alertario.txt', f'{r.status_code} {r.headers}\n' + r.text[:5000]); j = r.json()
     rows = []
     for i, o in enumerate(j['objects']):
         dd = o.get('data') or {}
@@ -240,6 +244,7 @@ def sirenes(d):
     ics = re.findall(r'imagens/(\w+?)\.png', html)
     c15 = re.findall(r'Chuva\(15 Min\)[^0-9]*([\d.]+)', html); c1 = re.findall(r'Chuva\(1 Hora\)[^0-9]*([\d.]+)', html)
     dts = re.findall(r'Data Atualiza\w+:?\s*(?:<[^>]+>\s*)*(\d\d/\d\d)/\d{4} (\d\d:\d\d)', html)
+    dump('sirenes.html', html)
     log('sirenes: pos', len(pos), 'icones', len(ics), 'c15', len(c15), 'datas', len(dts))
     if len(pos) < 50 or not (len(pos) == len(ics) == len(c15) == len(c1)):
         raise RuntimeError('formato da página das sirenes não reconhecido')
@@ -261,6 +266,7 @@ def cemadenrj(d):
     # O painel da Defesa Civil desenha o mapa no navegador. Aqui tentamos achar a API que ele usa.
     base = 'https://painelcemadenrj.defesacivil.rj.gov.br'
     html = get(base + '/monitoramento/v2/mapa/', timeout=30).text
+    dump('cemadenrj.html', html)
     srcs = re.findall(r'<script[^>]+src="([^"]+)"', html)
     found = []
     for s in srcs:
