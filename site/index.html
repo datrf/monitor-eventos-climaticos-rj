@@ -180,7 +180,7 @@ td:last-child,th:last-child{padding-right:16px}
 .upd>button:hover{background:rgba(255,255,255,.18)}
 .upd .ic{display:inline-block;font-size:14px}
 .spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
-.updpop{position:absolute;right:0;top:calc(100% + 8px);width:340px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:14px;z-index:2000;font-size:12.5px;line-height:1.5}
+.updpop{position:absolute;right:0;top:calc(100% + 8px);width:380px;max-height:70vh;overflow:auto;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:14px;z-index:2000;font-size:12.5px;line-height:1.5}
 .updpop p{margin:6px 0}
 .updpop .pq{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:8px;font-size:11.5px;color:var(--muted);margin:8px 0;user-select:all}
 .updpop button{background:var(--top);color:var(--topInk);border:none;border-radius:4px;padding:6px 12px;font-weight:600;cursor:pointer}
@@ -458,7 +458,7 @@ table.ht{width:100%;table-layout:fixed}table.ht td,table.ht th{padding:6px 8px;w
   </div>
   <div class="kpis" id="kpis"></div>
   <div class="stamp" id="stamp"></div>
-  <div class="upd"><button id="updBtn" type="button" title="Buscar a versão mais recente dos dados publicados"><span class="ic">⟳</span><span class="lbl"> Atualizar</span></button>
+  <div class="upd"><button id="updBtn" type="button" title="Verificar se os dados estão atualizados"><span class="ic">⟳</span><span class="lbl"> Atualizar</span></button>
     <div class="updpop" id="updPop" hidden></div></div>
 </header>
 <div class="lastupd" id="lastUpd"></div>
@@ -1001,21 +1001,69 @@ async function latestStamp(){
   const r = await fetch('data.json?t=' + Date.now(), {cache:'no-store'});
   const j = await r.json(); return {g:j.gerado, txt:j.gerado_txt};
 }
+const GH = 'https://api.github.com/repos/datrf/monitor-eventos-climaticos-rj/actions/workflows/atualizar.yml/runs?per_page=6';
+const hm = d => d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit', timeZone:'America/Sao_Paulo'}).replace(':', 'h');
+const minAgo = d => Math.round((Date.now() - d.getTime()) / 60000);
+const agoTxt = m => m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+async function ghRuns(){
+  const r = await fetch(GH, {headers:{Accept:'application/vnd.github+json'}, cache:'no-store'});
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  return (await r.json()).workflow_runs || [];
+}
+// idade de cada fonte pelo horário que o coletor registrou (ex.: "ok (184 estações, 09h50)")
+function srcCheck(){
+  const F = D.fontes || {}, now = new Date(), out = [];
+  const lim = {'rios ANA':240, 'avisos INMET':60, 'focos de incêndio INPE':720};
+  for (const [k, v] of Object.entries(F)) {
+    const t = String(v);
+    if (/fora do Brasil/.test(t)) { out.push({k, st:'blk', txt:'sem acesso pelo servidor (bloqueio do site)'}); continue; }
+    if (!t.startsWith('ok')) { out.push({k, st:'bad', txt:t.replace(/^falhou:\s*/, 'falhou: ')}); continue; }
+    const m = t.match(/(\d{2})[h:](\d{2})\)?$/) || t.match(/(\d{2})[h:](\d{2})/);
+    let age = null;
+    if (m) { const d = new Date(now); d.setHours(+m[1], +m[2], 0, 0); if (d > now) d.setDate(d.getDate() - 1); age = minAgo(d); }
+    const L = lim[k] || 90;
+    out.push({k, st: age != null && age > L ? 'old' : 'ok', txt: (t.replace(/^ok\s*\(?/, '').replace(/\)$/, '') || 'ok') + (age != null ? ` · dado ${agoTxt(age)}` : '')});
+  }
+  return out;
+}
+let updPoll = null;
 function initUpdate(){
-  const btn = $('updBtn'), pop = $('updPop'); btn.title = 'Dados publicados em ' + D.gerado_txt + '. Clique para buscar versão mais nova.';
+  const btn = $('updBtn'), pop = $('updPop'); btn.title = 'Verificar se os dados estão atualizados';
   const close = () => { pop.hidden = true; };
   document.addEventListener('click', e => { if (!e.target.closest('.upd')) close(); });
-  btn.onclick = async () => {
-    if (!pop.hidden) return close();
+  const draw = (html) => { pop.innerHTML = html; pop.hidden = false; };
+  async function check(){
     btn.disabled = true; btn.querySelector('.ic').classList.add('spin');
-    let st = null; try { st = await latestStamp(); } catch(e) {}
+    draw('<b>Verificando…</b><p>Conferindo a versão publicada, a rotina automática e cada fonte.</p>');
+    let st = null, runs = null;
+    try { st = await latestStamp(); } catch(e) {}
+    try { runs = await ghRuns(); } catch(e) {}
     btn.disabled = false; btn.querySelector('.ic').classList.remove('spin');
-    if (st && st.g !== D.gerado) { location.reload(); return; }
-    pop.innerHTML = `<b>${st ? 'Você já está com a versão mais recente' : 'Não foi possível verificar agora'}</b>
-      <p>Dados de <b>${D.gerado_txt}</b>. O painel é atualizado automaticamente a cada 15 minutos. Fontes com falha mantêm o último dado obtido.</p>`;
-    pop.hidden = false;
-  };
-  // verificação automática a cada 10 minutos
+    if (st && st.g !== D.gerado) { draw('<b>Há dados mais novos.</b><p>Carregando a versão de ' + st.txt + '…</p>'); setTimeout(() => location.reload(), 600); return; }
+    const gen = new Date(D.gerado), age = minAgo(gen);
+    const run = runs && runs.find(r => r.status !== 'completed');
+    const last = runs && runs.find(r => r.status === 'completed');
+    const fresh = age <= 25;
+    const S = srcCheck(), bad = S.filter(x => x.st === 'bad'), old = S.filter(x => x.st === 'old');
+    const ok = fresh && !bad.length && !old.length;
+    let rot;
+    if (!runs) rot = 'Não foi possível consultar a rotina automática agora.';
+    else if (run) rot = `<b>Nova coleta em andamento</b> (iniciada às ${hm(new Date(run.run_started_at || run.created_at))}). O painel recarrega sozinho quando ela terminar.`;
+    else if (last) {
+      const nx = new Date(new Date(last.run_started_at || last.created_at).getTime() + 15 * 60000);
+      rot = `Última coleta às ${hm(new Date(last.run_started_at || last.created_at))}${last.conclusion === 'success' ? '' : ' <b style="color:#c92a2a">(terminou com erro)</b>'}. Próxima prevista por volta das ${hm(nx)}.`;
+    }
+    const ic = {ok:'<span style="color:#2b8a3e">●</span>', old:'<span style="color:#d4a514">●</span>', bad:'<span style="color:#c92a2a">●</span>', blk:'<span style="color:#8a857c">●</span>'};
+    draw(`<b style="color:${ok ? '#2b8a3e' : fresh ? '#9a7200' : '#c92a2a'}">${ok ? 'Tudo atualizado' : fresh ? 'Dados recentes, com ressalvas' : 'Dados atrasados'}</b>
+      <p>Versão publicada às <b>${hm(gen)}</b> (${agoTxt(age)}). ${rot}</p>
+      ${!fresh && runs && !run ? '<p style="color:#c92a2a">A rotina passou do horário. Se continuar assim, avise o administrador do painel.</p>' : ''}
+      <div style="margin-top:6px;font-size:11.5px">${S.map(x => `<div style="display:flex;gap:6px;padding:2px 0">${ic[x.st]}<span><b>${x.k}</b>: ${x.txt}</span></div>`).join('')}</div>
+      <p class="note" style="margin-top:6px">Verde: em dia. Amarelo: o dado da fonte está velho (a fonte não publicou leitura nova). Vermelho: falha na coleta; o painel mantém o último dado bom. Cinza: fonte bloqueada para o servidor.</p>`);
+    clearInterval(updPoll);
+    if (run) updPoll = setInterval(async () => { try { const s2 = await latestStamp(); if (s2.g !== D.gerado) { clearInterval(updPoll); location.reload(); } } catch(e) {} }, 30000);
+  }
+  btn.onclick = () => { if (!pop.hidden && !btn.disabled) return close(); check(); };
+  // verificação automática a cada 5 minutos
   setInterval(async () => { try { const st = await latestStamp(); if (st.g !== D.gerado) $('newBar').hidden = false; } catch(e) {} }, 300000);
 }
 // ---------- chuva medida (pluviômetros) ----------
