@@ -1547,10 +1547,11 @@ function abrTip(x){
     `<span class="sub">Local com potencial para abrigo temporário. A designação oficial é da Defesa Civil municipal; confirme estrutura, acesso e responsável antes de usar.</span>`;
 }
 function abrInit(){
-  const rnd = L.canvas({padding:.3}), eg = L.layerGroup(), sg = L.layerGroup();
+  map.createPane('abr').style.zIndex = 457;
+  const rnd = L.canvas({pane:'abr', padding:.3}), eg = L.layerGroup(), sg = L.layerGroup();
   ((D.abrigos || {}).e || []).forEach(x => {
     const k = abrApt(x);
-    if (x[0] === 'E') L.circleMarker([x[2], x[3]], {renderer:rnd, pane:'hosp', radius:4.5, weight:1, color:'#fff', fillColor:ABC[k].c, fillOpacity:.95}).bindTooltip(() => abrTip(x), {className:'tt', direction:'top'}).addTo(eg);
+    if (x[0] === 'E') L.circleMarker([x[2], x[3]], {renderer:rnd, pane:'abr', radius:5, bubblingMouseEvents:false, weight:1, color:'#fff', fillColor:ABC[k].c, fillOpacity:.95}).bindTooltip(() => abrTip(x), {className:'tt', direction:'top'}).addTo(eg);
     else L.marker([x[2], x[3]], {pane:'hosp', icon:L.divIcon({className:'hmk', iconSize:[20, 20], iconAnchor:[10, 10],
       html:`<svg viewBox="0 0 20 20" width="20" height="20"><ellipse cx="10" cy="10" rx="9" ry="7" fill="#5f3dc4" stroke="#fff" stroke-width="1.6"/><ellipse cx="10" cy="10" rx="4.5" ry="3" fill="${ABC[k].c}" stroke="#fff" stroke-width="1"/></svg>`})}).bindTooltip(() => abrTip(x), {className:'tt', direction:'top'}).addTo(sg);
   });
