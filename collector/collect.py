@@ -24,7 +24,7 @@ DBG = os.path.join(ROOT, 'debug'); os.makedirs(DBG, exist_ok=True)
 def dump(name, text):
     try: open(os.path.join(DBG, name), 'w', encoding='utf-8').write(text)
     except Exception: pass
-    if os.environ.get('DEBUG_DUMP'):
+    if False and os.environ.get('DEBUG_DUMP'):
         t = re.sub(r'\s+', ' ', text)
         for i in range(0, min(len(t), 30000), 2000): print(f'DUMP {name} {i}:', t[i:i+2000], flush=True)
 def hhmm(t): return t.strftime('%Hh%M')
@@ -244,7 +244,6 @@ def sirenes(d):
     base = 'https://sirene.cbmerj.rj.gov.br:8443/sirenesestadorj/'
     get(base + 'MapaControle?cmd=consultaPluviometrosMapaPublico', timeout=30)
     r = get(base + 'MapaControle?cmd=consultaEstacoesAtualiza', timeout=40)
-    dump('sirenes.json', r.text[:4000])
     L = json.loads(r.text); L = list(L.values()) if isinstance(L, dict) else L
     def g(o, *ks):
         for k in ks:
@@ -272,7 +271,8 @@ def sirenes(d):
         s[6] = 0 if h < 0.2 else 1 if h <= 5 else 2 if h <= 25 else 3 if h <= 50 else 4
         if t1 is not None: s[7] = t1
         if t2 is not None: s[8] = t2
-        s[9] = NOW.strftime('%d/%m %H:%M'); n += 1
+        md = g(o, 'pluviometro', 'modelo') or ''
+        s[9] = (md[:5] + ' ' + md[11:16]) if re.match(r'\d\d/\d\d/\d{4} \d\d:\d\d', md) else NOW.strftime('%d/%m %H:%M'); n += 1
     if n < 40: raise RuntimeError(f'só {n} sirenes reconhecidas')
     d['sirenes']['ts'] = NOW.strftime('%d/%m/%Y %H:%M')
     return f"{n} sirenes, {sum(1 for x in d['sirenes']['s'] if x[5] == 'tocando')} tocando"
