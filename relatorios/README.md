@@ -25,3 +25,10 @@ Programas que montam os relatórios Gestor, Sintético e Analítico a partir dos
 - `MEC_DIA`, `MEC_DIA_ANT` e `MEC_JANELA`: rótulos dos mapas.
 
 O texto narrativo de cada relatório (fatos do dia, ocorrências graves, recomendações) é escrito a cada rodada e não fica aqui, porque contém informação do Sisgeo.
+
+## Alagamentos e queimadas nas ruas (ruas.py)
+
+Seção dos relatórios com as ocorrências do Sisgeo dos tipos Inundação/Alagamento e Fogo em Vegetação.
+Conta só ocorrência com viatura despachada. O CSV de entrada fica fora do repositório (USO INTERNO).
+Variáveis: `MEC_RUAS` (caminho do CSV), `MEC_RUAS_PER` (período por extenso), `MEC_RUAS_CONS` (data e hora da consulta).
+Formato de cada linha: `ocorrencia;tipo(I|F);subtipo;criacao(dd/mm HH:MM);despacho;chegada;unidade;endereco;lat;lon;situacao`.
