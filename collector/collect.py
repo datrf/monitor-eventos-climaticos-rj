@@ -184,6 +184,8 @@ def inmet(d):
     fut = [a for a in out if not a['_vig']]
     if fut: txt += ' Próximos: ' + '; '.join(f"{a['_cor']} de {a['ini']} a {a['fim']} ({len(a['_ms'])} municípios)" for a in fut) + '.'
     d['inmet'] = [{k: v for k, v in a.items() if not k.startswith('_')} for a in out]
+    d['inmet_calor'] = [dict(id=a['id'], tipo=a['tipo'], cor=a['_cor'], nv=a['_nv'], vig=a['_vig'], ini=a['ini'], fim=a['fim'], ms=a['_ms'])
+                        for a in out if re.search(r'calor|umidade', a['tipo'], re.I)]
     d['inmet_laranja'] = sorted(lar)
     d['inmet_txt'] = txt + f' Consulta de {NOW:%d/%m %Hh%M}.'
     d['_inmet_top'] = (vig[0]['_cor'], len(vig[0]['_ms'])) if vig else None
@@ -236,6 +238,90 @@ def forecast(d):
     w['ts'] = NOW.strftime('%d/%m/%Y %H:%M'); w['spot'] = 'capital'
     w['ini'] = f'{NOW:%d/%m} (dia inteiro); modelos GFS, ECMWF e ICON pelo Open-Meteo'
     return f'{len(fc)} quartéis e {len(F)} pontos'
+
+
+# ------------------------------------------------------------------ calor e fogo
+# Índice de calor (sensação térmica) pela fórmula do NWS/NOAA (Rothfusz, com os ajustes de umidade).
+HI_CAT = [(54, 4), (41, 3), (32, 2), (27, 1)]   # perigo extremo, perigo, cautela extrema, cautela (°C)
+def heat_index(t, rh):
+    if t is None or rh is None: return None
+    T = t * 9 / 5 + 32
+    hi = 0.5 * (T + 61 + (T - 68) * 1.2 + rh * 0.094)
+    if (hi + T) / 2 >= 80:
+        hi = (-42.379 + 2.04901523*T + 10.14333127*rh - .22475541*T*rh - .00683783*T*T - .05481717*rh*rh
+              + .00122874*T*T*rh + .00085282*T*rh*rh - .00000199*T*T*rh*rh)
+        if rh < 13 and 80 <= T <= 112: hi -= ((13 - rh) / 4) * math.sqrt((17 - abs(T - 95)) / 17)
+        elif rh > 85 and 80 <= T <= 87: hi += ((rh - 85) / 10) * ((87 - T) / 5)
+    return (hi - 32) * 5 / 9
+def hcat(h): return next((c for lim, c in HI_CAT if h is not None and h >= lim), 0)
+def om_heat(points):
+    out = []
+    for i in range(0, len(points), 50):
+        ch = points[i:i+50]
+        url = ('https://api.open-meteo.com/v1/forecast?hourly=temperature_2m,relative_humidity_2m&timezone=America%2FSao_Paulo&forecast_days=4'
+               f'&latitude={",".join(str(p[0]) for p in ch)}&longitude={",".join(str(p[1]) for p in ch)}')
+        j = get(url).json(); out += j if isinstance(j, list) else [j]
+    days = [(NOW + dt.timedelta(days=k)).strftime('%Y-%m-%d') for k in range(4)]
+    res = []
+    for x in out:
+        h = x['hourly']; row = []
+        for dd in days:
+            ii = [i for i, t in enumerate(h['time']) if t.startswith(dd) and h['temperature_2m'][i] is not None]
+            if not ii: row.append(None); continue
+            tmax = max(h['temperature_2m'][i] for i in ii)
+            his = [heat_index(h['temperature_2m'][i], h['relative_humidity_2m'][i]) for i in ii]
+            hmax = max(v for v in his if v is not None)
+            rhmin = min(h['relative_humidity_2m'][i] for i in ii if h['relative_humidity_2m'][i] is not None)
+            row.append([round(tmax, 1), round(hmax, 1), round(rhmin), hcat(hmax)])
+        res.append(row)
+    return res
+
+@source('calor (Open-Meteo)')
+def calor(d):
+    from shapely.geometry import shape
+    O = json.load(open(os.path.join(STATIC, 'obm.json'))); A = [o for o in O if not o['esp']]
+    MP = []
+    for f in d['mun']['features']:
+        rp = shape(f['geometry']).representative_point(); MP.append((f['properties']['n'], round(rp.y, 3), round(rp.x, 3)))
+    HM = om_heat([(la, lo) for _, la, lo in MP]); HQ = om_heat([(o['la'], o['lo']) for o in A])
+    d['calor'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'),
+        fonte='Open-Meteo (previsão de temperatura e umidade, modelo de melhor ajuste); sensação térmica pelo índice de calor do NWS/NOAA',
+        days=['Hoje'] + [(NOW + dt.timedelta(days=k)).strftime('%d/%m') for k in range(1, 4)],
+        m=[[n, la, lo, h] for (n, la, lo), h in zip(MP, HM)], q={o['code']: h for o, h in zip(A, HQ)})
+    top = max((x[3][0][1] for x in d['calor']['m'] if x[3][0]), default=None)
+    return f'{len(MP)} municípios, máx. hoje {top:.0f} °C' if top is not None else f'{len(MP)} municípios'
+
+@source('focos de incêndio INPE')
+def focos(d):
+    import csv, io
+    O = json.load(open(os.path.join(STATIC, 'obm.json'))); A = [o for o in O if not o['esp']]
+    utc = dt.datetime.utcnow()
+    rows = []
+    for k in (0, 1):
+        dd = (utc - dt.timedelta(days=k)).strftime('%Y%m%d')
+        r = S.get(f'https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/diario/Brasil/focos_diario_br_{dd}.csv', timeout=60)
+        if r.status_code == 404: continue
+        r.raise_for_status(); r.encoding = 'utf-8'
+        rows += [x for x in csv.DictReader(io.StringIO(r.text)) if x.get('estado_id') == '33' or nrm(x.get('estado')) == 'RIO DE JANEIRO']
+    lim = utc - dt.timedelta(hours=48); cells = {}
+    hav = lambda a, b, c, e: 6371 * 2 * math.asin(math.sqrt(math.sin(math.radians(c - a) / 2) ** 2 + math.cos(math.radians(a)) * math.cos(math.radians(c)) * math.sin(math.radians(e - b) / 2) ** 2))
+    for x in rows:
+        t = dt.datetime.strptime(x['data_hora_gmt'][:16], '%Y-%m-%d %H:%M')
+        if t < lim: continue
+        la, lo = float(x['lat']), float(x['lon']); key = (round(la, 2), round(lo, 2))
+        c = cells.setdefault(key, dict(la=la, lo=lo, t=t, n=0, sat=set(), mun=(x.get('municipio') or '').title(), dsc=None, rf=None, frp=0))
+        c['n'] += 1; c['sat'].add(x.get('satelite', '')); c['t'] = max(c['t'], t)
+        c['dsc'] = num(x.get('numero_dias_sem_chuva')) if num(x.get('numero_dias_sem_chuva')) is not None else c['dsc']
+        rf = num(x.get('risco_fogo')); c['rf'] = rf if rf is not None and rf >= 0 else c['rf']
+        c['frp'] = max(c['frp'], num(x.get('frp')) or 0)
+    F = []
+    for c in sorted(cells.values(), key=lambda c: c['t'], reverse=True):
+        q = min(A, key=lambda o: hav(c['la'], c['lo'], o['la'], o['lo'])); km = hav(c['la'], c['lo'], q['la'], q['lo'])
+        tl = (c['t'] - dt.timedelta(hours=3))
+        F.append([round(c['la'], 4), round(c['lo'], 4), tl.strftime('%d/%m %Hh%M'), c['n'], ', '.join(sorted(c['sat'])), c['mun'], c['dsc'], c['rf'], round(c['frp'], 1),
+                  q['code'], q['desc'], round(km, 1), round((utc - c['t']).total_seconds() / 3600, 1)])
+    d['focos'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'), fonte='INPE, Programa Queimadas (focos de calor detectados por satélite, todos os satélites)', f=F, ndet=sum(c['n'] for c in cells.values()))
+    return f'{len(F)} focos em 48 h'
 
 # ------------------------------------------------------------------ sirenes (experimental)
 @source('sirenes')
@@ -369,12 +455,27 @@ def alerts(d):
         t = T(g['code'], o['code']); used.add(g['code']); moved[g['cba']] = moved.get(g['cba'], 0) + 1
         o['grd_sug'] = dict(de=g['desc'], cba=g['cba'], t=t, tt=hm(t), dec=dec, partir=NOW.strftime('%d/%m') + ' agora', chegar='', watch=g['watch'])
         o['grd_txt'] = ('GRD adicional' if o['grd'] else 'GRD') + f" do {g['desc']} ({g['cba']}), {hm(t)} por estrada; decisão: {dec}"
+    # alerta de calor e fogo (independente do alerta de chuva)
+    CQ = (d.get('calor') or {}).get('q', {}); FO = (d.get('focos') or {}).get('f', []); AVC = d.get('inmet_calor') or []
+    for o in A:
+        c = []; h = [x for x in (CQ.get(o['code']) or [])[:2] if x]
+        o['chi'] = max((x[1] for x in h), default=None); o['crh'] = min((x[2] for x in h), default=None)
+        if o['chi'] is not None and o['chi'] >= 41: c.append(f"sensação térmica de {o['chi']:.0f} °C prevista em 48 h (faixa de perigo do índice de calor NOAA)")
+        av = [a for a in AVC if (a['vig'] or a['ini'][:5] == (NOW + dt.timedelta(days=1)).strftime('%d/%m')) and set(a['ms']) & set(o['munis'])]
+        if av: c.append(f"aviso {av[0]['cor']} do INMET ({av[0]['tipo'].lower()}) até {av[0]['fim']}")
+        cb = o['cell'].buffer(0.02); ins = [s for s in ST if cb.contains(Point(s[5], s[4]))]
+        a96 = max([s[14] or 0 for s in ins], default=None)
+        if o['crh'] is not None and o['crh'] <= 30 and a96 is not None and a96 < 1: c.append(f"tempo seco: umidade mínima de {o['crh']}% prevista e sem chuva nos pluviômetros da área em 4 dias")
+        nf = [f for f in FO if f[12] <= 24 and o['cell'].buffer(0.01).contains(Point(f[1], f[0]))]
+        if nf: c.append(f"{len(nf)} foco{'s' if len(nf) > 1 else ''} de incêndio (INPE) na área nas últimas 24 h")
+        o['ccond'] = c; o['cnivel'] = 2 if len(c) >= 2 else 1 if c else 0
     AD = {o['code']: o for o in A}
     for u in d['obm']['u']:
         o = AD.get(u['c'])
         if not o: continue
         u.update(nv=o['nivel'], w=o['watch'], cond=o['cond'], ab=o['alert_by'], p4=o['p4'], p4t=o['p4t'], p24=o['p24'], a72=o['a72'], mu=o['munis'],
-                 hid=o['hid'], geo=o['geo'], g=o['gust'], grd=o['grd'], gt=o.get('grd_txt') if o['nivel'] else None, gs=o.get('grd_sug') if o['nivel'] else None)
+                 hid=o['hid'], geo=o['geo'], g=o['gust'], grd=o['grd'], gt=o.get('grd_txt') if o['nivel'] else None, gs=o.get('grd_sug') if o['nivel'] else None,
+                 cn=o['cnivel'], cc=o['ccond'], chi=o['chi'], crh=o['crh'])
     d['obm']['ts'] = NOW.strftime('%d/%m/%Y %H:%M')
 
 # ------------------------------------------------------------------ impacto
@@ -485,7 +586,7 @@ def texts(d):
 
 def main():
     d = load_base()
-    for fn in (cemaden, alertario, ana, inmet, forecast, sirenes, cemadenrj): fn(d)
+    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, sirenes, cemadenrj): fn(d)
     try: alerts(d); STATUS['quartéis e GRD'] = 'ok'
     except Exception as e: STATUS['quartéis e GRD'] = 'falhou: ' + str(e)[:100]; log('FAIL alerts', repr(e))
     try: impact(d); STATUS['impacto'] = 'ok'
