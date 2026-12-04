@@ -1,0 +1,5 @@
+# Nada de dados nesta pasta. Ocorrências do Sisgeo, cruzamentos, figuras e PDFs ficam só na máquina de quem gera o relatório.
+*
+!.gitignore
+!*.py
+!README.md

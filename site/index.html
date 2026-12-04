@@ -396,6 +396,49 @@ aside{min-width:0}
   .back{font-size:14px;padding:10px 14px}
   .leaflet-tooltip.tt{max-width:250px;font-size:12px}
 }
+
+/* ---- cartão ao tocar, mudanças, busca ---- */
+.tapcard,.msrch{display:none}
+.chgbar{background:#fff4e5;border-bottom:1px solid #f0d9b5;font-size:12.5px;color:#5a3d12;padding:4px 16px}
+.chgbar[hidden]{display:none}
+.chgbar .cs{display:flex;gap:10px;align-items:center;cursor:pointer;flex-wrap:wrap}
+.chgbar .cs b{white-space:nowrap}
+.chgbar .w{color:#c92a2a;font-weight:700}.chgbar .bt{color:#2b8a3e;font-weight:700}.chgbar .nw{color:#b35c00;font-weight:700}
+.chgbar .cact{margin-left:auto;display:flex;gap:6px}
+.chgbar button{border:1px solid #d9b98a;background:#fff;border-radius:6px;padding:2px 9px;font:inherit;font-size:12px;cursor:pointer;color:#5a3d12}
+.chgbar ul{list-style:none;margin:6px 0 4px;padding:0;display:none;max-height:38vh;overflow:auto}
+.chgbar.open ul{display:block}
+.chgbar li{padding:5px 0;border-top:1px dashed #ecd3ad;cursor:pointer}
+.chgbar li:first-child{border-top:none}
+.chgbar li .k{display:inline-block;width:16px;text-align:center}
+.chgbar .sh{display:none}
+.chg{display:inline-block;font-size:10px;font-weight:700;margin-left:6px;padding:0 5px;border-radius:8px;vertical-align:1px}
+.chg.w{background:#fde2e2;color:#c92a2a}.chg.bt{background:#dff3e4;color:#2b8a3e}
+@media (max-width:760px){
+  .leaflet-tooltip.tt{display:none!important}
+  .tapcard{display:block;position:absolute;left:8px;right:8px;bottom:100px;z-index:1050;background:var(--panel);color:var(--ink);border-radius:12px;
+    box-shadow:0 4px 18px rgba(0,0,0,.28);padding:12px 44px 12px 14px;font-size:14px;line-height:1.45;max-height:42%;overflow:auto;transition:bottom .22s ease}
+  .tapcard[hidden]{display:none}
+  .tapcard .sub{display:block;margin-top:4px;font-size:12.5px;color:var(--muted)}
+  .tapcard table{border-collapse:collapse;font-size:13px}.tapcard td{padding:1px 6px 1px 0}
+  .tapcard .x{position:absolute;right:2px;top:2px;width:40px;height:40px;border:0;background:none;font-size:22px;color:var(--muted);cursor:pointer}
+  .tapcard .go{margin-top:10px;display:block;width:100%;padding:10px 12px;border-radius:9px;background:var(--top);color:#fff;border:0;font:inherit;font-weight:600;font-size:14px}
+  .tapcard .go[hidden]{display:none}
+  .leaflet-control.msrch{display:block;position:relative;z-index:820;width:calc(100vw - 150px);max-width:280px}
+  .msrch input{width:100%;box-sizing:border-box;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+    padding:0 10px 0 32px;font:inherit;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+  .msrch:before{content:'⌕';position:absolute;left:10px;top:7px;font-size:19px;color:var(--faint)}
+  .msrch .mr{position:absolute;left:0;right:0;top:44px;background:var(--panel);border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);max-height:45vh;overflow:auto}
+  .msrch .mr div{padding:11px 12px;font-size:15px;border-top:1px solid var(--line);cursor:pointer}
+  .msrch .mr div:first-child{border-top:none}
+  .msrch .mr .rb{float:right;font-size:11px;padding:1px 7px;border-radius:9px;color:#fff}
+  .chgbar{padding:4px 10px;font-size:12px}
+  .chgbar .lg{display:none}.chgbar .sh{display:inline}
+  .chgbar .cs{gap:6px;row-gap:2px}
+  #v-st .sr,#v-st .x24,#v-st th .lg{display:none}
+  #v-st td{padding-top:9px!important;padding-bottom:9px!important;vertical-align:middle}
+  #v-st .sn{font-size:14.5px}
+}
 </style>
 </head>
 <body>
@@ -410,6 +453,7 @@ aside{min-width:0}
     <div class="updpop" id="updPop" hidden></div></div>
 </header>
 <div class="lastupd" id="lastUpd"></div>
+<div class="chgbar" id="chgBar" hidden></div>
 <div class="newbar" id="newBar" hidden>Há dados mais novos publicados. <button type="button" onclick="location.reload()">Carregar agora</button></div>
 <div class="app">
   <aside id="side">
@@ -429,11 +473,21 @@ aside{min-width:0}
     <div class="detail" id="detail"></div>
   </aside>
   <div id="map"></div>
+  <div class="tapcard" id="tapCard" hidden><button class="x" type="button" aria-label="Fechar">×</button><div class="tc"></div><button class="go" type="button" hidden>Ver detalhes</button></div>
 </div>
 <script src="leaflet.js"></script>
 <script src="risk/risk.js"></script>
 <script src="risk/tools.js"></script>
 <script>
+// No celular, o conteúdo das dicas (tooltips) vira um cartão fixo ao tocar.
+(function(){
+  const bt = L.Layer.prototype.bindTooltip;
+  L.Layer.prototype.bindTooltip = function(c, o){
+    const r = bt.call(this, c, o);
+    if (!(o && o.permanent)) this.on('click', () => { if (isMob()) tapCard(typeof c === 'function' ? c(this) : c); });
+    return r;
+  };
+})();
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const fmt = new Intl.NumberFormat('pt-BR');
 const $ = id => document.getElementById(id);
@@ -557,7 +611,7 @@ function legendMode(){
 }
 const rhName = k => D.rh.features.find(f => f.properties.rh === k).properties.nome;
 
-fetch('data.json?t=' + Date.now(), {cache:'no-store'}).then(r => r.json()).then(data => { D = data; init(); initUpdate(); sheetInit(); })
+fetch('data.json?t=' + Date.now(), {cache:'no-store'}).then(r => r.json()).then(data => { D = data; init(); initUpdate(); sheetInit(); tapInit(); chgInit(); msrchInit(); })
   .catch(() => { $('map').innerHTML = '<p style="padding:20px">Não foi possível carregar os dados.</p>'; });
 
 function statusOf(s){
@@ -827,14 +881,14 @@ function renderStations(){
   const rows = sortedStations().map(s => {
     const tr = s.trend ? TR[s.trend] : null;
     return `<tr class="row${selStation === s.code ? ' sel' : ''}" data-c="${s.code}">
-      <td><span class="sd" style="background:${col(s.status)}"></span><span class="sn">${s.name}</span><div class="sr" style="padding-left:16px">${s.river} · ${s.mun.startsWith(s.name) ? (s.mun.match(/\(([^)]+)\)/) || [0, s.mun])[1] : s.mun}</div>${extraLine(s)}</td>
+      <td><span class="sd" style="background:${col(s.status)}"></span><span class="sn">${s.name}</span>${chgTag(CHG.st[s.code])}<div class="sr" style="padding-left:16px">${s.river} · ${s.mun.startsWith(s.name) ? (s.mun.match(/\(([^)]+)\)/) || [0, s.mun])[1] : s.mun}</div>${extraLine(s)}</td>
       <td class="r num"><b>${M(s.now)}</b>${s.now != null ? ' m' : ''}</td>
       <td class="r num ${tr ? tr.k : ''}">${tr ? tr.s + ' ' + (s.d6 != null ? CM(s.d6) : 'vazão') : '<span style="color:var(--faint)">—</span>'}</td>
       <td class="r num">${s.margin == null ? '<span style="color:var(--faint)">—</span>' : s.margin < 0 ? `<b style="color:${col(s.status)}">${M(-s.margin)} m acima</b>` : M(s.margin)+' m'}${pctBar(s)}</td>
     </tr>`;
   }).join('');
   $('v-st').innerHTML = `<div class="secth">Ordenado por criticidade</div>
-    <table><thead><tr><th>Estação</th><th class="r">Nível</th><th class="r">Tendência 6 h</th><th class="r">Folga p/ atenção</th></tr></thead><tbody>${rows}</tbody></table>
+    <table><thead><tr><th>Estação</th><th class="r">Nível</th><th class="r"><span class="lg">Tendência </span>6 h</th><th class="r">Folga p/ atenção</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="note" style="padding:12px 16px">Tendência: variação do nível nas últimas 6 horas; sob o nome da estação, a variação em 24 h. "Pico" marca a estação que passou por um pico pelo menos 40 cm acima do nível atual nas últimas 24 h (onda de cheia rápida). ⏱ indica estação sem leitura nas últimas 3 horas, com o horário da última. Folga: quanto falta para a cota de atenção do SGB. A barra mostra o nível atual em relação a essa cota.</div>`;
   $('v-st').querySelectorAll('tr.row').forEach(tr => tr.onclick = () => showStation(tr.dataset.c, true));
 }
@@ -879,7 +933,7 @@ function renderMuns(q=''){
   const fs = D.mun.features.map(f => f.properties).filter(p => n(p.n).includes(n(q)))
     .sort((a,b) => rk(b.hid) - rk(a.hid) || rk(b.geo) - rk(a.geo) || a.n.localeCompare(b.n));
   const rb = c => `<span class="rb ${c}" style="background:${RISK[c].c}">${RISK[c].t}</span>`;
-  const rows = fs.map(p => `<tr class="row${selMun === p.n ? ' sel' : ''}" data-m="${p.n}"><td><span class="sn">${p.n}</span><div class="sr">${[...p.rh.t, ...p.rh.p].map(k => 'RH ' + k).join(' · ')}</div></td>
+  const rows = fs.map(p => `<tr class="row${selMun === p.n ? ' sel' : ''}" data-m="${p.n}"><td><span class="sn">${p.n}</span>${chgTag(CHG.mu[p.n])}<div class="sr">${[...p.rh.t, ...p.rh.p].map(k => 'RH ' + k).join(' · ')}</div></td>
     <td>${rb(p.hid)}</td><td>${rb(p.geo)}</td></tr>`).join('');
   const box = $('v-mu');
   if (!box.querySelector('.search')) box.innerHTML = `<div class="search"><input type="search" placeholder="Buscar município" autocomplete="off"></div><div class="ml"></div>`;
@@ -1160,6 +1214,108 @@ function luInit(){
   set(v0);
   el.onclick = e => { if (e.target.closest('a')) return; set(!el.classList.contains('open')); };
 }
+
+// ---------- cartão ao tocar (celular) ----------
+const TAP = {t:0};
+function tapPos(){
+  const c = $('tapCard'), a = $('side'), app = document.querySelector('.app');
+  if (c && a && app) c.style.bottom = (app.clientHeight - a.offsetTop + 8) + 'px';
+}
+function tapCard(html){
+  const c = $('tapCard'); TAP.t = Date.now();
+  c.querySelector('.tc').innerHTML = html.replace(/<span class="sub">Clique para centralizar\.<\/span>/, '');
+  c.querySelector('.go').hidden = true; c.hidden = false; c.scrollTop = 0;
+  if (!$('side').classList.contains('peek')) sheet('peek');
+  tapPos(); setTimeout(tapPos, 280);
+}
+function tapDet(){ $('tapCard').querySelector('.go').hidden = false; }
+function tapClose(){ $('tapCard').hidden = true; }
+function tapInit(){
+  const c = $('tapCard');
+  c.querySelector('.x').onclick = tapClose;
+  c.querySelector('.go').onclick = () => { tapClose(); sheet('half'); };
+  L.DomEvent.disableClickPropagation(c); L.DomEvent.disableScrollPropagation(c);
+  map.on('click', () => { if (Date.now() - TAP.t > 250) tapClose(); });
+  new MutationObserver(() => { if (!c.hidden) { tapPos(); setTimeout(tapPos, 260); } if (!$('side').classList.contains('peek') && !c.hidden && Date.now() - TAP.t > 400) tapClose(); })
+    .observe($('side'), {attributes:true, attributeFilter:['class']});
+  addEventListener('resize', tapPos);
+}
+// ---------- o que mudou desde a última visita ----------
+let CHG = {st:{}, mu:{}};
+const chgTag = d => d ? `<span class="chg ${d > 0 ? 'w' : 'bt'}">${d > 0 ? '▲' : '▼'}</span>` : '';
+function chgSnap(){
+  const P = D.mun.features.map(f => f.properties);
+  return {g:D.gerado, h:(D.gerado_txt || '').replace(/^(\d\d\/\d\d)\/\d{4} às /, '$1 '),
+    st:Object.fromEntries(D.stations.map(s => [s.code, s.status])),
+    mh:Object.fromEntries(P.map(p => [p.n, p.hid])), mg:Object.fromEntries(P.map(p => [p.n, p.geo])),
+    ob:Object.fromEntries((D.obm ? D.obm.u : []).filter(u => u.nv).map(u => [u.c, u.nv])),
+    av:(D.inmet || []).map(a => a.id)};
+}
+function chgInit(){
+  const bar = $('chgBar'), cur = chgSnap();
+  let prev = null; try { prev = JSON.parse(localStorage.getItem('mec_visto') || 'null'); } catch(e) {}
+  const save = () => { try { localStorage.setItem('mec_visto', JSON.stringify(cur)); } catch(e) {} };
+  if (!prev || !prev.st) { save(); return; }
+  if (prev.g === cur.g) return;
+  const it = [], SN = {atencao:'atenção', alerta:'alerta', inundacao:'inundação', normal:'normal', semcota:'sem cota', semdado:'sem dados'};
+  for (const s of D.stations) {
+    const a = prev.st[s.code], b = s.status; if (!a || a === b) continue;
+    if (['semdado','semcota'].includes(a) || ['semdado','semcota'].includes(b)) continue;
+    const ra = RANK.indexOf(a), rb = RANK.indexOf(b); if (Math.max(ra, rb) < 3) continue;
+    const d = rb > ra ? 1 : -1; CHG.st[s.code] = d;
+    it.push({d, w:Math.max(ra, rb) * 10, t:`Rio · <b>${s.name}</b> (${s.river}): ${SN[a] || a} → <b>${SN[b] || b}</b>`, f:() => showStation(s.code, true)});
+  }
+  for (const [k, lab] of [['mh', 'risco hidrológico'], ['mg', 'risco de deslizamento']]) for (const [m, b] of Object.entries(cur[k])) {
+    const a = prev[k] && prev[k][m]; if (!a || a === b) continue;
+    const ra = RORD.indexOf(a), rb = RORD.indexOf(b); if (Math.max(ra, rb) < 2) continue;
+    const d = rb > ra ? 1 : -1; CHG.mu[m] = CHG.mu[m] > 0 ? CHG.mu[m] : d;
+    it.push({d, w:Math.max(ra, rb) * 9, t:`<b>${m}</b> · ${lab}: ${RISK[a].t.toLowerCase()} → <b>${RISK[b].t.toLowerCase()}</b>`, f:() => showMun(m, true)});
+  }
+  const ON = {0:'sem alerta', 1:'nível 1', 2:'nível 2'};
+  for (const u of (D.obm ? D.obm.u : [])) {
+    const a = prev.ob[u.c] || 0, b = cur.ob[u.c] || 0; if (a === b) continue;
+    it.push({d:b > a ? 1 : -1, w:40 + b, t:`Quartel <b>${u.d}</b> (${u.cba}): ${ON[a]} → <b>${ON[b]}</b>`, f:() => { showObm(u.c); if (isMob()) tapCard(obmTip(u)); }});
+  }
+  for (const a of (D.inmet || [])) if (!prev.av.includes(a.id))
+    it.push({d:0, w:45, t:`Novo aviso INMET · <b>${a.tipo}</b> · ${a.sev} (${a.ini} a ${a.fim})`, f:null});
+  if (!it.length) { save(); return; }
+  it.sort((x, y) => (y.d > 0) - (x.d > 0) || (y.d === 0) - (x.d === 0) || y.w - x.w);
+  const nw = it.filter(x => x.d > 0).length, nb = it.filter(x => x.d < 0).length, na = it.filter(x => x.d === 0).length;
+  const sm = [nw && `<span class="w">▲ ${nw} piora${nw > 1 ? 'ram' : 'u'}</span>`, nb && `<span class="bt">▼ ${nb} melhora${nb > 1 ? 'ram' : 'u'}</span>`, na && `<span class="nw">● ${na} aviso${na > 1 ? 's' : ''} novo${na > 1 ? 's' : ''}</span>`].filter(Boolean).join(' · ');
+  bar.innerHTML = `<div class="cs"><b><span class="lg">Desde sua última visita</span><span class="sh">Desde</span> ${prev.h}:</b> ${sm}<span class="cact"><button type="button" class="ver">ver ▾</button><button type="button" class="ok">ok, visto</button></span></div>
+    <ul>${it.map((x, i) => `<li data-i="${i}"><span class="k ${x.d > 0 ? 'w' : x.d < 0 ? 'bt' : 'nw'}">${x.d > 0 ? '▲' : x.d < 0 ? '▼' : '●'}</span> ${x.t}</li>`).join('')}</ul>`;
+  bar.hidden = false;
+  const tog = v => { bar.classList.toggle('open', v); bar.querySelector('.ver').textContent = v ? 'fechar ▴' : 'ver ▾'; setTimeout(() => map.invalidateSize(), 50); };
+  bar.querySelector('.cs').onclick = e => { if (e.target.closest('.ok')) return; tog(!bar.classList.contains('open')); };
+  bar.querySelector('.ok').onclick = () => { save(); bar.hidden = true; CHG = {st:{}, mu:{}}; renderStations(); renderMuns($('v-mu').querySelector('input')?.value || ''); setTimeout(() => map.invalidateSize(), 50); };
+  bar.querySelectorAll('li').forEach(li => li.onclick = () => { const f = it[+li.dataset.i].f; if (f) { if (isMob()) tog(false); f(); } });
+  renderStations(); renderMuns('');
+}
+// ---------- busca de município (celular) ----------
+function msrchInit(){
+  const nz = t => t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+  const P = D.mun.features.map(f => f.properties);
+  const C = L.control({position:'topleft'});
+  C.onAdd = () => {
+    const d = L.DomUtil.create('div', 'msrch');
+    d.innerHTML = `<input type="search" placeholder="Buscar município" autocomplete="off" enterkeyhint="search"><div class="mr" hidden></div>`;
+    L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+    const q = d.querySelector('input'), r = d.querySelector('.mr');
+    const go = n => { q.value = ''; r.hidden = true; q.blur(); tapClose(); showMun(n, true); };
+    q.oninput = () => {
+      const v = nz(q.value.trim()); if (!v) { r.hidden = true; return; }
+      const fs = P.filter(p => nz(p.n).includes(v)).sort((a, b) => nz(a.n).indexOf(v) - nz(b.n).indexOf(v) || a.n.localeCompare(b.n)).slice(0, 8);
+      r.innerHTML = fs.length ? fs.map(p => `<div data-n="${p.n}">${p.n}<span class="rb" style="background:${RISK[p.hid].c}">${RISK[p.hid].t}</span></div>`).join('') : '<div style="color:var(--muted)">Nenhum município encontrado</div>';
+      r.hidden = false; r.querySelectorAll('[data-n]').forEach(x => x.onclick = () => go(x.dataset.n));
+    };
+    q.onkeydown = e => { if (e.key === 'Enter') { const f = r.querySelector('[data-n]'); if (f) go(f.dataset.n); } if (e.key === 'Escape') { q.value = ''; r.hidden = true; } };
+    q.onblur = () => setTimeout(() => { r.hidden = true; }, 200);
+    q.onfocus = () => { if (q.value) q.oninput(); };
+    return d;
+  };
+  C.addTo(map);
+  const el = C.getContainer(); el.parentNode.prepend(el);
+}
 // ---------- painel em gaveta no celular ----------
 const isMob = () => matchMedia('(max-width:760px)').matches;
 function sheet(st){
@@ -1188,7 +1344,8 @@ function openDetail(html){
   document.querySelectorAll('.view').forEach(v => v.style.display = 'none');
   $('tabs').style.display = 'none';
   const d = $('detail'); d.innerHTML = `<button class="back" id="bk">‹ Voltar</button>` + html; d.classList.add('on'); d.scrollTop = 0;
-  if (isMob() && !$('side').classList.contains('full')) sheet('half');
+  if (isMob() && TAP.t && Date.now() - TAP.t < 400) tapDet();
+  else if (isMob() && !$('side').classList.contains('full')) sheet('half');
   $('bk').onclick = closeDetail;
 }
 function closeDetail(){
