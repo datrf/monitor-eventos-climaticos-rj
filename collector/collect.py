@@ -450,8 +450,8 @@ def abrigos(d):
     E = None
     for ep in ('https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'):
         try:
-            rr = S.post(ep, data={'data': q}, timeout=200)
-            log('overpass', ep, rr.status_code, len(rr.content))
+            rr = S.post(ep, data={'data': q}, timeout=200, headers={'User-Agent': 'monitor-eventos-climaticos-rj/1.0', 'Accept': '*/*'})
+            log('overpass', ep, rr.status_code, len(rr.content), rr.text[:160].replace('\n', ' ') if rr.content[:1] != b'{' else '')
             if rr.ok and rr.content[:1] == b'{': E = rr.json()['elements']; break
         except Exception as e: log('overpass', ep, repr(e)[:80])
     if E is None: raise RuntimeError('Overpass indisponível')
