@@ -211,6 +211,17 @@ td:last-child,th:last-child{padding-right:16px}
 .qmk .tk{display:block;color:#b3261e;filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff)}
 .qmk.q0 .tk{color:#6d2a26;opacity:.9}.qmk.qw .tk{color:#8d86ad}.qmk.q1 .tk{color:#e09a00;filter:drop-shadow(0 0 0 #000) drop-shadow(0 0 2px #7a5a00)}
 .qmk.q2 .tk{color:#e00000;animation:qp 1.2s infinite}.qmk.qe .tk{color:#3b2f6b}
+.qkd summary{cursor:pointer;font-size:11px;color:#1d3557;font-weight:600;margin:3px 0}
+.legend .qkey{max-width:280px}
+.qkey{font-size:11px;line-height:1.35;margin:4px 0 2px;color:var(--ink)}
+.qkey .r{display:flex;align-items:center;gap:6px;margin:2px 0}
+.qkey .ic{flex:0 0 26px;display:inline-flex;justify-content:center;align-items:center;position:relative}
+.qkey .ic .tk{display:inline-flex}.qkey .ic .tk svg{width:20px;height:13px}
+.qkey .ic .gbk{font-size:7.5px;padding:1px 2px;background:#1d3557;color:#fff;border-radius:2px;font-weight:800}
+.qkey .ring{width:13px;height:13px;border-radius:50%;border:2.5px solid}
+.qkey .cell{width:18px;height:11px;border:1px dashed #3b2f6b}
+.qkey .sub{color:var(--muted);font-size:10px}
+.qkey .h{font-weight:700;margin:5px 0 1px;font-size:10.5px}
 @keyframes qp{50%{filter:drop-shadow(0 0 6px rgba(224,0,0,.9))}}
 .qmk .gb{position:absolute;left:14px;top:-7px;font-size:7.5px;line-height:1;padding:1px 2px;background:#1d3557;color:#fff;border-radius:2px;font-weight:800}
 .tk.sw1{display:inline-flex;color:#b3261e}.tk.sw1 svg{width:18px;height:12px}.tk.sw1.e{color:#3b2f6b}
@@ -843,6 +854,7 @@ function init(){
       <div class="row"><span class="ln"></span>Rio com traçado modelado</div>
       <div class="row"><span class="ln sch"></span>Rio costeiro (esquemático)</div>
       <div class="row"><span class="ln bg"></span>Afluente sem nome na base</div>
+      <h5 style="margin-top:8px">Quartéis CBMERJ</h5>${qKey()}
       <h5 style="margin-top:8px">Situação da estação</h5>
       ${['normal','atencao','alerta','inundacao','semcota','semdado'].map(k => `<div class="row"><span class="dt" style="background:${col(k)}"></span>${ST[k].t}</div>`).join('')}
       <div class="row" style="color:var(--muted)">▲ elevação · ▼ descida · ■ estável</div>
@@ -871,7 +883,7 @@ function init(){
         ${[['hid','Risco hidrológico (CEMADEN-RJ)'],['geo','Risco de deslizamento (CEMADEN-RJ)'],['vin','Chuva medida em 6 h (pluviômetros)'],['cal','Sensação térmica prevista (calor)'],['gust','Rajada máxima prevista (vento)'],['rh','Região hidrográfica'],['srid','Risco de deslizamento por setor (CEPEDEC)'],['srin','Risco de inundação por setor (CEPEDEC)'],['sriv','Risco de incêndio em vegetação por setor (CEPEDEC)'],['none','Nenhum']].map(([k,t]) => `<label><input type="radio" name="fill" value="${k}" ${k === mode ? 'checked' : ''}> ${t}</label>`).join('')}
         <div class="op">Opacidade <input type="range" min="0.15" max="1" step="0.05" value="${fillOp}"></div></div>
       ${LDEF.map(([g, items]) => `<div class="lg"><div class="lgh">${g}<a data-g="${g}">alternar</a></div>
-        ${items.map(([id,t,,z]) => `<label><input type="checkbox" data-id="${id}" ${LY[id].on ? 'checked' : ''}> <span class="sw">${sw[id]||''}</span> ${t}${z ? `<span class="z" title="Aparece a partir deste nível de zoom">zoom ${z}+</span>` : ''}</label>`).join('')}</div>`).join('')}
+        ${items.map(([id,t,,z]) => `<label><input type="checkbox" data-id="${id}" ${LY[id].on ? 'checked' : ''}> <span class="sw">${sw[id]||''}</span> ${t}${z ? `<span class="z" title="Aparece a partir deste nível de zoom">zoom ${z}+</span>` : ''}</label>`).join('')}${g === 'Quartéis CBMERJ' ? `<details class="qkd"><summary>O que significam as cores?</summary>${qKey()}</details>` : ''}</div>`).join('')}
       <div class="lp"><button data-p="padrao">Padrão</button><button data-p="limites">Só limites</button><button data-p="tudo">Tudo</button></div></div>`;
     { const lab = d.querySelector('input[data-id=plu]').closest('label');
       lab.insertAdjacentHTML('afterend', `<div class="pper">${PPER.map((x,i) => `<button data-pp="${i}" class="${i === pluPer ? 'on' : ''}">${x.l}</button>`).join('')}</div><div class="pscale" id="pscale"></div>`);
@@ -1177,6 +1189,22 @@ function renderRain(){
   bindPlu();
 }
 function vchip(k){ return `<span class="vchip" style="background:${VC[k].c}">${VC[k].t}</span>`; }
+function qKey(){
+  const t = (c, ex='') => `<span class="ic"><span class="tk" style="color:${c};${ex}">${TRUCK}</span></span>`;
+  const r = (ic, txt, sub='') => `<div class="r">${ic}<span>${txt}${sub ? `<br><span class="sub">${sub}</span>` : ''}</span></div>`;
+  return `<div class="qkey"><div class="h">Cor do caminhão = risco de chuva na área</div>`
+   + r(t('#6d2a26'), 'Sem alerta de chuva')
+   + r(t('#8d86ad'), 'Em observação', 'chuva prevista perto dos limites (20 mm em 4 h, 35 mm em 24 h ou solo úmido)')
+   + r(t('#e09a00'), 'Alerta nível 1', 'um critério de chuva atingido: 30 mm em 4 h, 50 mm em 24 h, 30 mm medidos em 3 h ou solo encharcado com risco alto')
+   + r(t('#e00000','animation:qp 1.2s infinite'), 'Alerta nível 2 (piscando)', 'dois ou mais critérios de chuva ao mesmo tempo')
+   + r(t('#3b2f6b'), 'Unidade especializada (CBA VIII e X)', 'empregar só por ordem do Secretário')
+   + `<div class="h">Marcas extras</div>`
+   + r('<span class="ic"><b class="gbk">GRD</b></span>', 'Sede de GRD (PTO Extremos)', 'aparece com zoom maior')
+   + r('<span class="ic"><i class="ring" style="border-color:#d9480f"></i></span>', 'Anel laranja: alerta de calor e fogo', 'tracejado = nível 1, contínuo = nível 2')
+   + r('<span class="ic"><i class="ring" style="border-color:#4263eb;border-style:dashed"></i></span>', 'Anel azul: alerta de vento', 'tracejado = nível 1, contínuo = nível 2')
+   + r('<span class="ic"><i class="cell"></i></span>', 'Área de atuação (quartel mais próximo)', 'fica amarela no nível 1 e vermelha no nível 2')
+   + `<div class="sub" style="margin-top:3px">Passe o mouse ou toque no caminhão para ver o motivo do alerta.</div></div>`;
+}
 const TRUCK = '<svg viewBox="0 0 24 16" width="22" height="15"><path d="M1 3h12v9H1z" fill="currentColor"/><path d="M13 6h5l4 4v2h-9z" fill="currentColor"/><path d="M2 2l10-1.5" stroke="#fff" stroke-width="1.2"/><circle cx="5" cy="13" r="2.2" fill="#222" stroke="#fff" stroke-width=".8"/><circle cx="17.5" cy="13" r="2.2" fill="#222" stroke="#fff" stroke-width=".8"/><rect x="14.5" y="7" width="3" height="2.2" fill="#cde"/><rect x="5" y="-1" width="3" height="2.4" rx=".6" fill="#ffd23f"/></svg>';
 const NVT = {2:'Nível 2 · alerta com reforço sugerido', 1:'Nível 1 · alerta ao quartel'};
 function obmTip(u){
