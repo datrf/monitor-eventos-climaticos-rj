@@ -454,6 +454,15 @@ aside{min-width:0}
 
 
 /* ---- satélite e mar ---- */
+.wzb{background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;color:var(--ink)}
+.wzb:hover{background:#eef3ff}
+.wzo{position:fixed;z-index:3000;background:var(--panel);border:1px solid var(--line);box-shadow:0 4px 24px rgba(0,0,0,.35);display:flex;flex-direction:column}
+.wzo .wh{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.wzo .wh b{font-size:12.5px}.wzo .wh .sub{color:var(--muted);flex:1;min-width:180px}
+.wzo .wh button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12px}
+.wzo .wh select{border:1px solid var(--line);border-radius:6px;padding:4px;font-size:12px;max-width:190px}
+.wzo[hidden]{display:none}
+.wzo iframe{flex:1;border:0;width:100%}
 .satc{background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:6px 8px;font-size:12px;display:flex;gap:6px;align-items:center}
 .satc[hidden]{display:none}.satc button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:5px;padding:4px 8px;cursor:pointer}
 .satc button.on{background:var(--ink);color:var(--panel)}.satc .st{min-width:92px;font-variant-numeric:tabular-nums}
@@ -869,7 +878,7 @@ function init(){
   leg.addTo(map);
 
   if (window.riskInit) riskInit();
-  heatInit(); windInit(); satInit(); marInit(); abrInit();
+  heatInit(); windInit(); satInit(); marInit(); abrInit(); wazeInit();
   // ---- painel de camadas ----
   const lc = L.control({position:'topright'});
   lc.onAdd = () => {
@@ -1684,6 +1693,34 @@ function chgInit(){
   renderStations(); renderMuns('');
 }
 // ---------- busca de município (celular) ----------
+// ---- Ruas: mapa ao vivo do Waze (incorporação oficial, só visualização) ----
+function wazeInit(){
+  let box = null;
+  const place = () => { if (!box) return; const r = map.getContainer().getBoundingClientRect();
+    Object.assign(box.style, {left:r.left + 'px', top:r.top + 'px', width:r.width + 'px', height:r.height + 'px'}); };
+  const open = () => {
+    let c = map.getCenter(), z = Math.min(16, Math.max(12, Math.round(map.getZoom()) + 2));
+    if (map.getZoom() < 9.5) { c = L.latLng(-22.9068, -43.1729); z = 12; }   // visão do estado inteiro: abre na capital
+    const go = (ll, zz) => { box.querySelector('iframe').src = `https://embed.waze.com/pt-BR/iframe?zoom=${zz}&lat=${ll.lat.toFixed(5)}&lon=${ll.lng.toFixed(5)}`; };
+    if (!box) {
+      box = document.createElement('div'); box.className = 'wzo';
+      box.innerHTML = `<div class="wh"><b>Ruas agora · mapa ao vivo do Waze</b><span class="sub">Alertas enviados por motoristas: alagamento, acidente, via bloqueada, objeto na pista. Clique no ícone para ver o detalhe. Não substitui a confirmação por viatura.</span><select data-w="m"><option value="">Ir para o município…</option></select><button data-w="x">Fechar e voltar ao painel</button></div><iframe allow="geolocation" referrerpolicy="no-referrer-when-downgrade"></iframe>`;
+      box.querySelector('[data-w=x]').onclick = () => { box.hidden = true; };
+      const sel = box.querySelector('[data-w=m]'), CEN = {};
+      D.mun.features.map(f => [f.properties.n, L.geoJSON(f).getBounds().getCenter()]).sort((x, y) => x[0].localeCompare(y[0]))
+        .forEach(([n, ll]) => { CEN[n] = ll; sel.insertAdjacentHTML('beforeend', `<option>${n}</option>`); });
+      sel.onchange = () => { if (sel.value) go(CEN[sel.value], 13); };
+      document.body.appendChild(box); addEventListener('resize', place);
+    }
+    go(c, z); box.querySelector('[data-w=m]').value = ''; box.hidden = false; place();
+  };
+  const C = L.control({position:'topright'});
+  C.onAdd = () => { const b = L.DomUtil.create('button', 'wzb'); b.type = 'button';
+    b.textContent = 'Ruas agora (Waze)'; b.title = 'Abre o mapa ao vivo do Waze na região que está na tela: alagamentos, acidentes e vias bloqueadas informados pelos motoristas';
+    L.DomEvent.disableClickPropagation(b); b.onclick = open; return b; };
+  C.addTo(map);
+  window.wazeOpen = open;
+}
 function msrchInit(){
   const nz = t => t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
   const P = D.mun.features.map(f => f.properties);
