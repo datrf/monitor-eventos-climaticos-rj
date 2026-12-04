@@ -240,31 +240,42 @@ def forecast(d):
 # ------------------------------------------------------------------ sirenes (experimental)
 @source('sirenes')
 def sirenes(d):
+    # Mesma consulta pública que o mapa de sirenes faz (MapaControle?cmd=consultaEstacoesAtualiza).
     base = 'https://sirene.cbmerj.rj.gov.br:8443/sirenesestadorj/'
-    html = ''
-    for p in ('MapaControle?cmd=consultaPluviometrosMapaPublico', 'mapaFrame.jsp'):
-        try: html += get(base + p, timeout=30).text
-        except Exception as e: log('sirenes', p, e)
-    pos = re.findall(r'LatLng\(\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*\)', html)
-    ics = re.findall(r'imagens/(\w+?)\.png', html)
-    c15 = re.findall(r'Chuva\(15 Min\)[^0-9]*([\d.]+)', html); c1 = re.findall(r'Chuva\(1 Hora\)[^0-9]*([\d.]+)', html)
-    dts = re.findall(r'Data Atualiza\w+:?\s*(?:<[^>]+>\s*)*(\d\d/\d\d)/\d{4} (\d\d:\d\d)', html)
-    k = html.find('function adicionarMakers(')
-    dump('sirenes.html', html[k:k+6000] if k >= 0 else html[-20000:])
-    log('sirenes: pos', len(pos), 'icones', len(ics), 'c15', len(c15), 'datas', len(dts))
-    if len(pos) < 50 or not (len(pos) == len(ics) == len(c15) == len(c1)):
-        raise RuntimeError('formato da página das sirenes não reconhecido')
+    get(base + 'MapaControle?cmd=consultaPluviometrosMapaPublico', timeout=30)
+    r = get(base + 'MapaControle?cmd=consultaEstacoesAtualiza', timeout=40)
+    dump('sirenes.json', r.text[:4000])
+    L = json.loads(r.text); L = list(L.values()) if isinstance(L, dict) else L
+    def g(o, *ks):
+        for k in ks:
+            o = (o or {}).get(k) if isinstance(o, dict) else None
+        return o
+    def coord(o):
+        for a, b in (('latitude', 'longitude'), ('lat', 'lng'), ('lat', 'lon')):
+            for src in (o, o.get('equipamento') or {}, o.get('pluviometro') or {}):
+                if src.get(a) not in (None, '') and src.get(b) not in (None, ''): return float(src[a]), float(src[b])
+        return None
     idx = {(round(s[0], 3), round(s[1], 3)): s for s in d['sirenes']['s']}
     n = 0
-    for k, (la, lo) in enumerate(pos):
-        s = idx.get((round(float(la), 3), round(float(lo), 3)))
+    for o in L:
+        if not isinstance(o, dict): continue
+        c = coord(o)
+        if not c: continue
+        s = idx.get((round(c[0], 3), round(c[1], 3)))
         if not s: continue
-        st, chv = (ics[k].split('_', 1) + [''])[:2]
-        s[5] = 'atrasada' if chv == 'ATRASADO' else ('tocando' if st.lower() != 'standby' else 'standby')
-        s[6] = {'P': 0, 'FRACA': 1, 'MODERADA': 2, 'FORTE': 3, 'MUITOFORTE': 4}.get(chv)
-        s[7] = float(c15[k]); s[8] = float(c1[k]); s[9] = ' '.join(dts[k]) if k < len(dts) else s[9]; n += 1
+        stE = g(o, 'logStatusEstacaoTemp', 'fk_idStatusEstacao'); stA = g(o, 'logStatusEstacaoTemp', 'fk_idStatusAcaoEstacao')
+        off = str(g(o, 'pluviometro', 'flagOffLine')) == '1'
+        t1 = num(g(o, 'pluviometro', 'tempo1')); t2 = num(g(o, 'pluviometro', 'tempo2'))
+        tocando = str(stE) == '1' and str(stA) not in ('4', '0', 'None')
+        s[5] = 'tocando' if tocando else ('atrasada' if off or str(stE) in ('2', '3') else 'standby')
+        h = t2 or 0
+        s[6] = 0 if h < 0.2 else 1 if h <= 5 else 2 if h <= 25 else 3 if h <= 50 else 4
+        if t1 is not None: s[7] = t1
+        if t2 is not None: s[8] = t2
+        s[9] = NOW.strftime('%d/%m %H:%M'); n += 1
+    if n < 40: raise RuntimeError(f'só {n} sirenes reconhecidas')
     d['sirenes']['ts'] = NOW.strftime('%d/%m/%Y %H:%M')
-    return f'{n} sirenes'
+    return f"{n} sirenes, {sum(1 for x in d['sirenes']['s'] if x[5] == 'tocando')} tocando"
 
 # ------------------------------------------------------------------ CEMADEN-RJ (experimental)
 @source('risco CEMADEN-RJ')
