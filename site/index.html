@@ -187,6 +187,11 @@ td:last-child,th:last-child{padding-right:16px}
 .updpop button{background:var(--top);color:var(--topInk);border:none;border-radius:4px;padding:6px 12px;font-weight:600;cursor:pointer}
 .newbar{background:#e8c547;color:#2a2200;text-align:center;padding:7px;font-weight:600;font-size:13px}
 .newbar button{margin-left:8px;background:#2a2200;color:#fff;border:none;border-radius:4px;padding:4px 10px;cursor:pointer;font-weight:600}
+.lyr .lyrx{display:none}
+.lyr:not(.min) .lyrx{display:block;position:sticky;bottom:0;width:100%;border:0;border-top:1px solid var(--line);background:#1d3557;color:#fff;font-weight:700;font-size:13px;padding:10px;cursor:pointer}
+.lyr:not(.min) .lh{position:sticky;top:0;z-index:2;background:var(--panel)}
+.lyr.lyrfs{position:fixed!important;left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + env(safe-area-inset-bottom));z-index:7000!important;width:auto!important;max-height:none!important;overflow:hidden;display:flex}
+.lyr.lyrfs .lb{flex:1 1 auto;min-height:0}
 .lyr{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,.18);width:290px;font-size:12px;max-height:calc(100vh - 160px);display:flex;flex-direction:column}
 .lyr .lh{display:flex;justify-content:space-between;align-items:center;padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--line);font-size:12.5px}
 .lyr.min .lh{border-bottom:none}.lyr.min .lb{display:none}.lyr.min{width:auto}
@@ -904,7 +909,21 @@ function init(){
       d.querySelectorAll('[data-pp]').forEach(b => b.onclick = () => { setPluPer(+b.dataset.pp); d.querySelectorAll('[data-pp]').forEach(x => x.classList.toggle('on', x === b)); });
       pluScale(d.querySelector('#pscale')); }
     L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
-    d.querySelector('.lh').onclick = () => { d.classList.toggle('min'); try { localStorage.setItem('hidro_lyr_min', d.classList.contains('min') ? '1' : '0'); } catch(e) {} };
+    // no celular, o painel aberto vai para o <body>: fica por cima de tudo (inclusive das faixas amarelas) e o botão de fechar sempre aparece
+    const home = () => d.__home || (d.__home = {p: null, n: null});
+    const place = () => {
+      const mob = matchMedia('(max-width:760px)').matches, open = !d.classList.contains('min');
+      if (mob && open && d.parentNode !== document.body) { home().p = d.parentNode; home().n = d.nextSibling; document.body.appendChild(d); d.classList.add('lyrfs'); }
+      else if ((!mob || !open) && d.parentNode === document.body && home().p) { home().p.insertBefore(d, home().n); d.classList.remove('lyrfs'); }
+      // no computador, o painel nunca passa do pé da tela (as faixas amarelas empurram o mapa para baixo)
+      d.style.maxHeight = (!mob && open) ? Math.max(220, innerHeight - d.getBoundingClientRect().top - 12) + 'px' : '';
+    };
+    setTimeout(place, 0); setTimeout(place, 1500);
+    const setMin = v => { d.classList.toggle('min', v); try { localStorage.setItem('hidro_lyr_min', v ? '1' : '0'); } catch(e) {} place(); };
+    d.querySelector('.lh').onclick = () => setMin(!d.classList.contains('min'));
+    d.insertAdjacentHTML('beforeend', '<button type="button" class="lyrx">✕ Fechar camadas</button>');
+    d.querySelector('.lyrx').onclick = () => setMin(true);
+    addEventListener('resize', place);
     try { if (localStorage.getItem('hidro_lyr_min') === '1' || innerWidth < 1100) d.classList.add('min'); } catch(e) {}
     d.querySelectorAll('input[type=checkbox]').forEach(c => c.onchange = () => setLayer(c.dataset.id, c.checked));
     d.querySelectorAll('input[name=fill]').forEach(r => r.onchange = () => setMode(r.value));
