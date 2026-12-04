@@ -781,6 +781,22 @@ def main():
     d['fontes'] = STATUS
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     json.dump(d, open(OUT, 'w'), ensure_ascii=False, separators=(',', ':'))
+    snapshot_log(d)
+
+def snapshot_log(d):
+    # Cópia compacta da parte que muda a cada rodada (mesmos dados públicos do data.json), no log da execução,
+    # para os relatórios internos lerem sem depender do site. Sem dado do Sisgeo.
+    try:
+        import gzip, base64
+        skip = {'bg', 'land', 'named', 'states', 'rh', 'hosp', 'abrigos', 'labels'}
+        o = {k: v for k, v in d.items() if k not in skip}
+        o['mun'] = [f['properties'] for f in d['mun']['features']]
+        o['obm'] = {'u': d['obm']['u']}
+        if 'vento' in d: o['vento'] = {k: v for k, v in d['vento'].items() if k not in ('u', 'v')}
+        b = base64.b64encode(gzip.compress(json.dumps(o, ensure_ascii=False, separators=(',', ':')).encode())).decode()
+        for i in range(0, len(b), 30000): print(f'SNAP {i // 30000:03d} {b[i:i + 30000]}')
+        print('SNAP END')
+    except Exception as e: log('snapshot falhou', e)
     log('gravado', OUT, os.path.getsize(OUT), 'bytes'); log(json.dumps(STATUS, ensure_ascii=False, indent=1))
     if sum(1 for v in STATUS.values() if v.startswith('ok')) < 3: sys.exit('menos de 3 fontes funcionaram')
 
