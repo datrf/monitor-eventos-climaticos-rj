@@ -457,11 +457,16 @@ aside{min-width:0}
 .wzb{background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;color:var(--ink)}
 .wzb:hover{background:#eef3ff}
 .wzo{position:fixed;z-index:3000;background:var(--panel);border:1px solid var(--line);box-shadow:0 4px 24px rgba(0,0,0,.35);display:flex;flex-direction:column}
+.wzo iframe{position:relative}
 .wzo .wh{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .wzo .wh b{font-size:12.5px}.wzo .wh .sub{color:var(--muted);flex:1;min-width:180px}
 .wzo .wh button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12px}
 .wzo .wh select{border:1px solid var(--line);border-radius:6px;padding:4px;font-size:12px;max-width:190px}
 .wzo[hidden]{display:none}
+.wzo .wx{background:#c92a2a!important;color:#fff;border:0!important;font-weight:700;padding:7px 14px!important;font-size:13px!important;border-radius:8px}
+.wzo .wxf{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(64px + env(safe-area-inset-bottom));z-index:2;background:#c92a2a;color:#fff;border:0;border-radius:24px;padding:12px 18px;font-size:15px;font-weight:700;box-shadow:0 3px 12px rgba(0,0,0,.35);cursor:pointer}
+@media (max-width:760px){.wzo{z-index:6000;border:0}.wzo .wh{padding:8px 10px calc(6px) 10px;padding-top:calc(8px + env(safe-area-inset-top))}.wzo .wh .sub{display:none}.wzo .wh select{flex:1;max-width:none;font-size:14px;padding:6px}.wzb{font-size:12px;padding:6px 9px}}
+
 .wzo iframe{flex:1;border:0;width:100%}
 .satc{background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:6px 8px;font-size:12px;display:flex;gap:6px;align-items:center}
 .satc[hidden]{display:none}.satc button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:5px;padding:4px 8px;cursor:pointer}
@@ -1695,17 +1700,24 @@ function chgInit(){
 // ---------- busca de município (celular) ----------
 // ---- Ruas: mapa ao vivo do Waze (incorporação oficial, só visualização) ----
 function wazeInit(){
-  let box = null;
-  const place = () => { if (!box) return; const r = map.getContainer().getBoundingClientRect();
+  let box = null, wzPushed = false, wzIgnore = false;
+  const place = () => { if (!box) return;
+    if (matchMedia('(max-width:760px)').matches) { Object.assign(box.style, {left:'0', top:'0', width:'100vw', height:'100dvh'}); return; }
+    const r = map.getContainer().getBoundingClientRect();
     Object.assign(box.style, {left:r.left + 'px', top:r.top + 'px', width:r.width + 'px', height:r.height + 'px'}); };
   const open = () => {
     let c = map.getCenter(), z = Math.min(16, Math.max(12, Math.round(map.getZoom()) + 2));
     if (map.getZoom() < 9.5) { c = L.latLng(-22.9068, -43.1729); z = 12; }   // visão do estado inteiro: abre na capital
-    const go = (ll, zz) => { box.querySelector('iframe').src = `https://embed.waze.com/pt-BR/iframe?zoom=${zz}&lat=${ll.lat.toFixed(5)}&lon=${ll.lng.toFixed(5)}`; };
+    // troca o iframe inteiro: mudar o src criaria entradas no histórico e o "voltar" do celular não fecharia o Waze
+    const go = (ll, zz) => { const o = box.querySelector('iframe'), n = o.cloneNode(false);
+      n.src = `https://embed.waze.com/pt-BR/iframe?zoom=${zz}&lat=${ll.lat.toFixed(5)}&lon=${ll.lng.toFixed(5)}`; o.replaceWith(n); };
     if (!box) {
       box = document.createElement('div'); box.className = 'wzo';
-      box.innerHTML = `<div class="wh"><b>Ruas agora · mapa ao vivo do Waze</b><span class="sub">Alertas enviados por motoristas: alagamento, acidente, via bloqueada, objeto na pista. Clique no ícone para ver o detalhe. Não substitui a confirmação por viatura.</span><select data-w="m"><option value="">Ir para o município…</option></select><button data-w="x">Fechar e voltar ao painel</button></div><iframe allow="geolocation" referrerpolicy="no-referrer-when-downgrade"></iframe>`;
-      box.querySelector('[data-w=x]').onclick = () => { box.hidden = true; };
+      box.innerHTML = `<div class="wh"><button data-w="x" class="wx">✕ Fechar</button><b>Ruas agora · Waze</b><span class="sub">Alertas enviados por motoristas: alagamento, acidente, via bloqueada, objeto na pista. Toque no ícone para ver o detalhe. Não substitui a confirmação por viatura.</span><select data-w="m"><option value="">Ir para o município…</option></select></div><iframe allow="geolocation" referrerpolicy="no-referrer-when-downgrade" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"></iframe><button data-w="x" class="wxf" aria-label="Fechar o mapa do Waze">✕ Fechar Waze</button>`;
+      const close = () => { if (box.hidden) return; box.hidden = true; if (wzPushed) { wzPushed = false; wzIgnore = true; history.back(); } };
+      box.querySelectorAll('[data-w=x]').forEach(b => b.onclick = close);
+      addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+      addEventListener('popstate', () => { if (wzIgnore) { wzIgnore = false; return; } wzPushed = false; if (!box.hidden) box.hidden = true; });
       const sel = box.querySelector('[data-w=m]'), CEN = {};
       D.mun.features.map(f => [f.properties.n, L.geoJSON(f).getBounds().getCenter()]).sort((x, y) => x[0].localeCompare(y[0]))
         .forEach(([n, ll]) => { CEN[n] = ll; sel.insertAdjacentHTML('beforeend', `<option>${n}</option>`); });
@@ -1713,6 +1725,8 @@ function wazeInit(){
       document.body.appendChild(box); addEventListener('resize', place);
     }
     go(c, z); box.querySelector('[data-w=m]').value = ''; box.hidden = false; place();
+    const push = () => { if (wzIgnore) return setTimeout(push, 150); if (!wzPushed && !box.hidden) { try { history.pushState({wz: 1}, ''); wzPushed = true; } catch (e) {} } };
+    push();
   };
   const C = L.control({position:'topright'});
   C.onAdd = () => { const b = L.DomUtil.create('button', 'wzb'); b.type = 'button';
