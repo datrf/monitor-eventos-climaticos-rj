@@ -406,6 +406,81 @@ def marinha(d):
     d['marinha'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'), url='https://www.marinha.mil.br/chm/dados-do-smm-avisos-de-mau-tempo/avisos-de-mau-tempo', a=out)
     return f'{len(out)} avisos para o litoral do RJ'
 
+
+# ------------------------------------------------------------------ abrigos temporários potenciais (OpenStreetMap), 1 vez por dia
+PUBRE = re.compile(r'\b(municipal|estadual|federal|ciep|caic|cefet|faetec|pedro ii|naves do conhecimento|col[eé]gio de aplica[cç][aã]o)\b|^(e\.?\s?m\.?|c\.?\s?e\.?|e\.?\s?e\.?|edi|cm|ce)\s', re.I)
+def _gzjson(path):
+    import base64, gzip
+    raw = open(path, 'rb').read()
+    try: return json.loads(gzip.decompress(base64.b64decode(raw)))
+    except Exception: return json.loads(gzip.decompress(raw))
+def _setores():
+    from shapely.geometry import Polygon, MultiPolygon
+    base = os.path.join(os.path.dirname(STATIC), '..', 'site', 'risk')
+    T = _gzjson(os.path.join(base, 'setores.topo.gz.txt')); A = _gzjson(os.path.join(base, 'attr.json.gz.txt'))
+    (sx, sy), (tx, ty) = T['transform']['scale'], T['transform']['translate']
+    dec = []
+    for a in T['arcs']:
+        x = y = 0; pts = []
+        for dx, dy in a: x += dx; y += dy; pts.append((x * sx + tx, y * sy + ty))
+        dec.append(pts)
+    def ring(ix):
+        out = []
+        for i in ix:
+            pts = dec[i] if i >= 0 else dec[~i][::-1]
+            out += pts if not out else pts[1:]
+        return out
+    G = []
+    for g in T['objects']['setores']['geometries']:
+        try:
+            if g['type'] == 'Polygon': geo = Polygon(ring(g['arcs'][0]), [ring(h) for h in g['arcs'][1:]])
+            elif g['type'] == 'MultiPolygon': geo = MultiPolygon([Polygon(ring(p[0]), [ring(h) for h in p[1:]]) for p in g['arcs']])
+            else: continue
+            G.append((geo, g['properties']['i']))
+        except Exception: pass
+    return G, A
+
+@source('abrigos potenciais (OpenStreetMap)')
+def abrigos(d):
+    old = d.get('abrigos')
+    if old and old.get('t') and (time.time() - old['t']) < 23 * 3600: return f"mantido ({len(old['e'])} locais, consulta de {old['ts']})"
+    from shapely.geometry import Point, shape
+    from shapely.strtree import STRtree
+    q = '[out:json][timeout:180];area["ISO3166-2"="BR-RJ"][admin_level=4]->.rj;(nwr["amenity"="school"](area.rj);nwr["leisure"="stadium"](area.rj););out center tags;'
+    E = None
+    for ep in ('https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'):
+        try:
+            rr = S.post(ep, data={'data': q}, timeout=200)
+            if rr.ok: E = rr.json()['elements']; break
+        except Exception as e: log('overpass', ep, repr(e)[:80])
+    if E is None: raise RuntimeError('Overpass indisponível')
+    G, A = _setores(); tree = STRtree([g for g, _ in G])
+    MU = [(shape(f['geometry']), f['properties']['n']) for f in d['mun']['features']]; mtree = STRtree([m for m, _ in MU])
+    O = [o for o in json.load(open(os.path.join(STATIC, 'obm.json'))) if not o['esp']]
+    hav = lambda a, b, c, e: 6371 * 2 * math.asin(math.sqrt(math.sin(math.radians(c - a) / 2) ** 2 + math.cos(math.radians(a)) * math.cos(math.radians(c)) * math.sin(math.radians(e - b) / 2) ** 2))
+    out = []
+    for e in E:
+        t = e.get('tags', {}); nm = (t.get('name') or '').strip()
+        la = e.get('lat') or (e.get('center') or {}).get('lat'); lo = e.get('lon') or (e.get('center') or {}).get('lon')
+        if la is None or not nm: continue
+        if t.get('amenity') == 'school':
+            if not (PUBRE.search(nm) or re.search(r'public|municipal|state|federal|government', t.get('operator:type', ''), re.I)): continue
+            if re.search(r'particular|privad|ltda', nm, re.I): continue
+            k = 'E'
+        else: k = 'S'
+        pt = Point(lo, la)
+        rid = rin = -1
+        for j in tree.query(pt):
+            if G[j][0].contains(pt): i = G[j][1]; rid, rin = A['rid'][i], A['rin'][i]; break
+        mun = next((MU[j][1] for j in mtree.query(pt) if MU[j][0].contains(pt)), '')
+        if not mun: continue
+        q1 = min(O, key=lambda o: hav(la, lo, o['la'], o['lo']))
+        cap = t.get('capacity'); cap = int(cap) if cap and str(cap).isdigit() else None
+        out.append([k, nm[:80], round(la, 5), round(lo, 5), mun, rid, rin, cap, q1['code'], q1['desc'], round(hav(la, lo, q1['la'], q1['lo']), 1)])
+    d['abrigos'] = dict(t=int(time.time()), ts=NOW.strftime('%d/%m/%Y %H:%M'), ridN=A['ridN'], rinN=A['rinN'],
+                        fonte='OpenStreetMap (© colaboradores do OSM, licença ODbL); risco do setor: CEPEDEC/SEDEC-RJ', e=out)
+    return f"{sum(1 for x in out if x[0] == 'E')} escolas públicas e {sum(1 for x in out if x[0] == 'S')} estádios"
+
 # ------------------------------------------------------------------ sirenes (experimental)
 @source('sirenes')
 def sirenes(d):
@@ -678,7 +753,7 @@ def main():
     d = load_base()
     try: d['hosp'] = json.load(open(os.path.join(STATIC, 'hosp.json')))
     except Exception as e: log('hosp.json', repr(e))
-    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, vento, ondas, marinha, sirenes, cemadenrj): fn(d)
+    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, vento, ondas, marinha, sirenes, cemadenrj, abrigos): fn(d)
     try: alerts(d); STATUS['quartéis e GRD'] = 'ok'
     except Exception as e: STATUS['quartéis e GRD'] = 'falhou: ' + str(e)[:100]; log('FAIL alerts', repr(e))
     try: impact(d); STATUS['impacto'] = 'ok'

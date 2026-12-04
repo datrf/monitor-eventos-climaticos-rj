@@ -476,14 +476,14 @@ table.ht{width:100%;table-layout:fixed}table.ht td,table.ht th{padding:6px 8px;w
     <div class="grab" id="grab" title="Arraste para cima ou para baixo"></div>
     <div class="tabs" id="tabs">
       <button class="tab on" data-v="v-st">Estações</button>
-      <button class="tab" data-v="v-bo">Boletim</button><button class="tab" data-v="v-imp">Impacto</button><button class="tab" data-v="v-ch">Chuva</button><button class="tab" data-v="v-cal">Calor</button><button class="tab" data-v="v-ven">Vento</button><button class="tab" data-v="v-mar">Mar</button>
+      <button class="tab" data-v="v-bo">Boletim</button><button class="tab" data-v="v-imp">Impacto</button><button class="tab" data-v="v-ch">Chuva</button><button class="tab" data-v="v-cal">Calor</button><button class="tab" data-v="v-ven">Vento</button><button class="tab" data-v="v-mar">Mar</button><button class="tab" data-v="v-abr">Abrigos</button>
       <button class="tab" data-v="v-mu">Municípios</button>
       <button class="tab" data-v="v-rv">Bacias</button>
       <button class="tab" data-v="v-doc">Fontes</button>
     </div>
     <div class="view on" id="v-st"></div>
     <div class="view" id="v-rv"></div>
-    <div class="view" id="v-bo"></div><div class="view" id="v-imp"></div><div class="view" id="v-ch"></div><div class="view" id="v-cal"></div><div class="view" id="v-ven"></div><div class="view" id="v-mar"></div>
+    <div class="view" id="v-bo"></div><div class="view" id="v-imp"></div><div class="view" id="v-ch"></div><div class="view" id="v-cal"></div><div class="view" id="v-ven"></div><div class="view" id="v-mar"></div><div class="view" id="v-abr"></div>
     <div class="view" id="v-mu"></div>
     <div class="view" id="v-doc"></div>
     <div class="detail" id="detail"></div>
@@ -545,6 +545,7 @@ const LDEF = [
   ['Limites', [['munl','Limites municipais',true],['munn','Nomes dos municípios',true,8.5],['rhl','Limites das regiões hidrográficas',true],['rhn','Nomes das regiões hidrográficas',false,7.4]]],
   ['Hidrografia', [['rvm','Rios principais (traçado modelado)',true],['rvc','Rios costeiros (esquemático)',true],['rvb','Afluentes sem nome',true],['rvn','Nomes dos rios',false,8]]],
   ['Quartéis CBMERJ', [['obm','Quartéis com área de atuação',true],['obmn','Nomes dos quartéis',false,9],['obma','Áreas de atuação (quartel mais próximo)',false],['obme','Unidades especializadas (CBA VIII e X)',true]]],
+  ['Abrigos temporários (potenciais)', [['esc','Escolas públicas (OpenStreetMap)',false],['std','Estádios e arenas (OpenStreetMap)',false]]],
   ['Saúde', [['hosp','Hospitais públicos (CNES · leitos e UTI)',false],['hpri','Hospitais privados e filantrópicos (CNES)',false],['upa','Pronto atendimento e UPA 24 h',false]]],
   ['Vento e nuvens', [['sat','Nuvens por satélite, animado (GOES-19 · NASA)',false],['wind','Vento previsto animado (Open-Meteo)',false],['vq','Quartéis em alerta de vento',true]]],
   ['Mar', [['waves','Ondas previstas no litoral (Open-Meteo Marine)',false]]],
@@ -826,12 +827,13 @@ function init(){
     if (b.dataset.v === 'v-ch' && !LY.plu.on) setLayer('plu', true);
     if (b.dataset.v === 'v-cal' && mode !== 'cal') setMode('cal');
     if (b.dataset.v === 'v-mar' && LY.waves && !LY.waves.on) setLayer('waves', true);
+    if (b.dataset.v === 'v-abr') { if (LY.esc && !LY.esc.on) setLayer('esc', true); if (LY.std && !LY.std.on) setLayer('std', true); }
     if (b.dataset.v === 'v-ven') { if (mode !== 'gust') setMode('gust'); if (LY.wind && !LY.wind.on) setLayer('wind', true); }
     if (b.dataset.v === 'v-bo' && mode !== 'vin') setMode('vin');
     if (b.dataset.v === 'v-imp' && LY.imp && !LY.imp.on) setLayer('imp', true);
   });
 
-  renderStations(); renderMuns(); renderRivers(); renderDoc(); renderRain(); renderCalor(); renderVento(); renderMar(); renderBol(); if (window.renderImpact) renderImpact();
+  renderStations(); renderMuns(); renderRivers(); renderDoc(); renderRain(); renderCalor(); renderVento(); renderMar(); renderAbr(); renderBol(); if (window.renderImpact) renderImpact();
 
   // ---- legend ----
   const leg = L.control({position:'bottomleft'});
@@ -855,7 +857,7 @@ function init(){
   leg.addTo(map);
 
   if (window.riskInit) riskInit();
-  heatInit(); windInit(); satInit(); marInit();
+  heatInit(); windInit(); satInit(); marInit(); abrInit();
   // ---- painel de camadas ----
   const lc = L.control({position:'topright'});
   lc.onAdd = () => {
@@ -863,7 +865,7 @@ function init(){
     const sw = {base:'<i class="sq" style="background:var(--outer);border:1px solid var(--state)"></i>', munl:'<i class="ln" style="border-top:1px solid #5f5a50"></i>', munn:'<b class="tx">Aa</b>',
       rhl:'<i class="ln" style="border-top:2px dashed var(--ink)"></i>', rhn:'<b class="tx">RH</b>', rvm:'<i class="ln" style="border-top:3px solid var(--river)"></i>',
       rvc:'<i class="ln" style="border-top:3px dashed var(--sch)"></i>', rvb:'<i class="ln" style="border-top:1px solid var(--riverBg)"></i>', rvn:'<b class="tx" style="color:var(--river);font-style:italic">Aa</b>',
-      st:'<i class="dt" style="background:var(--ok)"></i>', stse:'<i class="dt" style="background:var(--nocota);border-style:dashed"></i>', stn:'<b class="tx">Aa</b>', obm:'<span class="tk sw1">'+TRUCK+'</span>', obmn:'<b class="tx">Aa</b>', obma:'<i class="ln" style="border-top:1px dashed #3b2f6b"></i>', obme:'<span class="tk sw1 e">'+TRUCK+'</span>', plu:'<i class="dt" style="background:#d4a514;width:9px;height:9px;border:1.5px solid #fff;box-shadow:0 0 0 1px #8a6d0b"></i>', rain:'<i class="dt" style="background:#3d8fd1;width:12px;height:12px"></i>', wg:'<i class="sq" style="background:#3d8fd1">W</i>', hosp:'<i class="hsw">+</i>', hpri:'<svg viewBox="0 0 16 16" width="15" height="15" style="vertical-align:-3px"><path d="M8 1 15 8 8 15 1 8z" fill="#1c7ed6" stroke="#fff" stroke-width="1.5"/><path d="M7.1 4.6h1.8v2.5h2.5v1.8H8.9v2.5H7.1V8.9H4.6V7.1h2.5z" fill="#fff"/></svg>', sat:'<i class="sq" style="background:linear-gradient(90deg,#fff,#9aa5b1,#4dabf7)"></i>', waves:'<span style="color:#1971c2;font-size:14px">≈</span>', wind:'<i class="ln" style="border-top:2px dotted #4263eb"></i>', vq:'<i class="dt" style="background:transparent;border:2.5px solid #4263eb;width:12px;height:12px"></i>', heat:'<i class="dt" style="background:#f2994a;border:1.5px solid #fff;box-shadow:0 0 0 1px #c46a1e"></i>', fire:'<span style="color:#d9480f;font-size:14px;line-height:1">▲</span>', cq:'<i class="dt" style="background:transparent;border:2.5px solid #d9480f;width:12px;height:12px"></i>', upa:'<i class="hsw u">+</i>', sir:'<i class="dt" style="background:#2b8a3e;border:1.5px solid #fff;box-shadow:0 0 0 1px #2b8a3e"></i>', imp:'<i class="dt" style="background:transparent;border:1.5px dashed #c92a2a"></i>', fcu:'<i class="sq" style="background:rgba(194,24,91,.15);border:1.5px solid #c2185b"></i>'};
+      st:'<i class="dt" style="background:var(--ok)"></i>', stse:'<i class="dt" style="background:var(--nocota);border-style:dashed"></i>', stn:'<b class="tx">Aa</b>', obm:'<span class="tk sw1">'+TRUCK+'</span>', obmn:'<b class="tx">Aa</b>', obma:'<i class="ln" style="border-top:1px dashed #3b2f6b"></i>', obme:'<span class="tk sw1 e">'+TRUCK+'</span>', plu:'<i class="dt" style="background:#d4a514;width:9px;height:9px;border:1.5px solid #fff;box-shadow:0 0 0 1px #8a6d0b"></i>', rain:'<i class="dt" style="background:#3d8fd1;width:12px;height:12px"></i>', wg:'<i class="sq" style="background:#3d8fd1">W</i>', hosp:'<i class="hsw">+</i>', esc:'<i class="dt" style="background:#2b8a3e;border-radius:2px;width:9px;height:9px"></i>', std:'<span style="color:#5f3dc4;font-size:14px;line-height:1">◉</span>', hpri:'<svg viewBox="0 0 16 16" width="15" height="15" style="vertical-align:-3px"><path d="M8 1 15 8 8 15 1 8z" fill="#1c7ed6" stroke="#fff" stroke-width="1.5"/><path d="M7.1 4.6h1.8v2.5h2.5v1.8H8.9v2.5H7.1V8.9H4.6V7.1h2.5z" fill="#fff"/></svg>', sat:'<i class="sq" style="background:linear-gradient(90deg,#fff,#9aa5b1,#4dabf7)"></i>', waves:'<span style="color:#1971c2;font-size:14px">≈</span>', wind:'<i class="ln" style="border-top:2px dotted #4263eb"></i>', vq:'<i class="dt" style="background:transparent;border:2.5px solid #4263eb;width:12px;height:12px"></i>', heat:'<i class="dt" style="background:#f2994a;border:1.5px solid #fff;box-shadow:0 0 0 1px #c46a1e"></i>', fire:'<span style="color:#d9480f;font-size:14px;line-height:1">▲</span>', cq:'<i class="dt" style="background:transparent;border:2.5px solid #d9480f;width:12px;height:12px"></i>', upa:'<i class="hsw u">+</i>', sir:'<i class="dt" style="background:#2b8a3e;border:1.5px solid #fff;box-shadow:0 0 0 1px #2b8a3e"></i>', imp:'<i class="dt" style="background:transparent;border:1.5px dashed #c92a2a"></i>', fcu:'<i class="sq" style="background:rgba(194,24,91,.15);border:1.5px solid #c2185b"></i>'};
     d.innerHTML = `<div class="lh"><b>Camadas</b><span class="tg">▾</span></div><div class="lb">
       <div class="lg"><div class="lgh">Preenchimento dos municípios</div>
         ${[['hid','Risco hidrológico (CEMADEN-RJ)'],['geo','Risco de deslizamento (CEMADEN-RJ)'],['vin','Chuva medida em 6 h (pluviômetros)'],['cal','Sensação térmica prevista (calor)'],['gust','Rajada máxima prevista (vento)'],['rh','Região hidrográfica'],['srid','Risco de deslizamento por setor (CEPEDEC)'],['srin','Risco de inundação por setor (CEPEDEC)'],['sriv','Risco de incêndio em vegetação por setor (CEPEDEC)'],['none','Nenhum']].map(([k,t]) => `<label><input type="radio" name="fill" value="${k}" ${k === mode ? 'checked' : ''}> ${t}</label>`).join('')}
@@ -1530,6 +1532,51 @@ function renderMar(){
       : '<div class="note" style="padding:12px 16px">A previsão de ondas ainda não foi coletada. Ela aparece na próxima atualização automática.</div>'}`;
   el.querySelectorAll('[data-d]').forEach(b => b.onclick = () => setMday(+b.dataset.d));
   el.querySelectorAll('[data-w]').forEach(t => t.onclick = () => { const [a, b] = t.dataset.w.split(',').map(Number); if (LY.waves && !LY.waves.on) setLayer('waves', true); map.flyTo([a, b], 11); if (isMob()) sheet('peek'); });
+}
+
+// ---------- abrigos temporários potenciais ----------
+// aptidão pelo risco do setor censitário (CEPEDEC): 0 ok, 1 atenção (médio), 2 não recomendado (alto ou muito alto), 3 sem classificação
+const ABC = [{t:'Setor sem risco alto ou médio',c:'#2b8a3e'},{t:'Setor de risco médio: avaliar',c:'#e8a10f'},{t:'Setor de risco alto: não recomendado',c:'#c92a2a'},{t:'Fora dos setores classificados',c:'#868e96'}];
+function abrApt(x){ const rd = x[5], rn = x[6]; if (rd < 0 && rn < 0) return 3; if (rd >= 4 || rn >= 4) return 2; if (rd === 3 || rn === 3) return 1; return 0; }
+function abrTip(x){
+  const A = D.abrigos, k = abrApt(x);
+  return `<b>${x[1]}</b><br>${x[0] === 'E' ? 'Escola pública' : 'Estádio ou arena'} · ${x[4]}${x[7] ? ' · capacidade ' + x[7].toLocaleString('pt-BR') + ' lugares' : ''}` +
+    `<br><b style="color:${ABC[k].c}">${ABC[k].t}</b>` +
+    (x[5] >= 0 || x[6] >= 0 ? `<br>Deslizamento: ${A.ridN[x[5]] || '—'} · Inundação: ${A.rinN[x[6]] || '—'}` : '') +
+    `<br>Quartel mais próximo: ${x[9]} (${x[10].toLocaleString('pt-BR', {maximumFractionDigits:1})} km em linha reta)` +
+    `<span class="sub">Local com potencial para abrigo temporário. A designação oficial é da Defesa Civil municipal; confirme estrutura, acesso e responsável antes de usar.</span>`;
+}
+function abrInit(){
+  const rnd = L.canvas({padding:.3}), eg = L.layerGroup(), sg = L.layerGroup();
+  ((D.abrigos || {}).e || []).forEach(x => {
+    const k = abrApt(x);
+    if (x[0] === 'E') L.circleMarker([x[2], x[3]], {renderer:rnd, pane:'hosp', radius:4.5, weight:1, color:'#fff', fillColor:ABC[k].c, fillOpacity:.95}).bindTooltip(() => abrTip(x), {className:'tt', direction:'top'}).addTo(eg);
+    else L.marker([x[2], x[3]], {pane:'hosp', icon:L.divIcon({className:'hmk', iconSize:[20, 20], iconAnchor:[10, 10],
+      html:`<svg viewBox="0 0 20 20" width="20" height="20"><ellipse cx="10" cy="10" rx="9" ry="7" fill="#5f3dc4" stroke="#fff" stroke-width="1.6"/><ellipse cx="10" cy="10" rx="4.5" ry="3" fill="${ABC[k].c}" stroke="#fff" stroke-width="1"/></svg>`})}).bindTooltip(() => abrTip(x), {className:'tt', direction:'top'}).addTo(sg);
+  });
+  regLayer('esc', eg); regLayer('std', sg);
+}
+function renderAbr(){
+  const el = $('v-abr'); if (!el) return;
+  const A = D.abrigos;
+  if (!A) { el.innerHTML = '<div class="blk"><p class="note">Os abrigos potenciais ainda não foram coletados. Eles aparecem na próxima atualização automática.</p></div>'; return; }
+  const E = A.e, byM = {};
+  E.forEach(x => { const m = byM[x[4]] = byM[x[4]] || {e:[0,0,0,0], s:0}; if (x[0] === 'E') m.e[abrApt(x)]++; else m.s++; });
+  const tot = [0,0,0,0]; E.filter(x => x[0] === 'E').forEach(x => tot[abrApt(x)]++);
+  const S = E.filter(x => x[0] === 'S').sort((a, b) => (b[7] || 0) - (a[7] || 0));
+  const rows = Object.entries(byM).sort((a, b) => (b[1].e[0] + b[1].e[3]) - (a[1].e[0] + a[1].e[3]));
+  el.innerHTML = `
+    <div class="blk"><h3>Abrigos temporários potenciais</h3>
+      <p><b>${E.length - S.length}</b> escolas públicas e <b>${S.length}</b> estádios ou arenas mapeados. Das escolas: <b style="color:${ABC[0].c}">${tot[0]}</b> em setor sem risco alto ou médio, <b style="color:${ABC[1].c}">${tot[1]}</b> em risco médio, <b style="color:${ABC[2].c}">${tot[2]}</b> em risco alto e ${tot[3]} fora dos setores classificados.</p>
+      <div class="hcs">${ABC.map(a => `<span><i style="background:${a.c}"></i>${a.t}</span>`).join('')}</div>
+      <p class="note" style="margin-top:6px">Base: OpenStreetMap, com cobertura incompleta de escolas (parte das escolas públicas do estado não está mapeada). Escola pública identificada pelo nome (municipal, estadual, federal, CIEP, FAETEC etc.). Risco do setor censitário: CEPEDEC/SEDEC-RJ. A designação de abrigo é da Defesa Civil municipal.</p></div>
+    <div class="secth">Estádios e arenas · ${S.length}</div>
+    <table class="ht"><tbody>${S.slice(0, 30).map(x => `<tr class="row" data-p="${x[2]},${x[3]}"><td><span class="sn">${x[1]}</span><div class="sr">${x[4]}${x[7] ? ' · ' + x[7].toLocaleString('pt-BR') + ' lugares' : ''}</div></td><td style="font-size:12px;color:${ABC[abrApt(x)].c}">${['Sem risco alto','Risco médio','Risco alto','Sem classificação'][abrApt(x)]}</td></tr>`).join('')}</tbody></table>
+    <div class="secth">Escolas públicas por município</div>
+    <table class="ht"><tbody>${rows.map(([m, v]) => `<tr class="row" data-m="${m}"><td><span class="sn">${m}</span><div class="sr">${v.s ? v.s + ' estádio' + (v.s > 1 ? 's' : '') : ''}</div></td><td style="font-size:12px"><b style="color:${ABC[0].c}">${v.e[0]}</b> · <b style="color:${ABC[1].c}">${v.e[1]}</b> · <b style="color:${ABC[2].c}">${v.e[2]}</b>${v.e[3] ? ' · ' + v.e[3] : ''}</td></tr>`).join('')}</tbody></table>
+    <div class="note" style="padding:10px 16px 16px">Contagem por município: sem risco alto ou médio · risco médio · risco alto · sem classificação. Consulta de ${A.ts}, atualizada uma vez por dia. ${A.fonte}.</div>`;
+  el.querySelectorAll('[data-p]').forEach(t => t.onclick = () => { const [a, b] = t.dataset.p.split(',').map(Number); if (!LY.std.on) setLayer('std', true); map.flyTo([a, b], 15); if (isMob()) sheet('peek'); });
+  el.querySelectorAll('[data-m]').forEach(t => t.onclick = () => { if (!LY.esc.on) setLayer('esc', true); showMun(t.dataset.m, true); });
 }
 // ---------- cartão ao tocar (celular) ----------
 const TAP = {t:0};
