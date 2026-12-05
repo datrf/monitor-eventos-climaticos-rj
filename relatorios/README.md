@@ -15,6 +15,7 @@ Programas que montam os relatórios Gestor, Sintético e Analítico a partir dos
 | `common.py` | Fontes, cores, estilos e cabeçalho "USO INTERNO" dos PDFs. |
 | `figs3.py` | Mapas do estado e da Região Metropolitana com chuva e ocorrências. |
 | `reg.py` | Municípios por região de governo. |
+| `chuvaprev.py` | Seção "A chuva que vem": previsão por área (5 dias) cruzada com o solo encharcado (72 h) e os avisos do INMET, com nível de risco em 36 h, tabela e gráfico. Só dados públicos. |
 
 ## Entradas (ficam fora do repositório)
 
