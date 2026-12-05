@@ -31,14 +31,10 @@ plt.rcParams['font.family'] = 'DejaVu Sans'
 
 # ---------- paleta única (tela e papel) ----------
 COR = {'VERMELHO': '#c92a2a', 'LARANJA': '#e8590c', 'AMARELO': '#f0b400', 'VERDE': '#2b8a3e', 'CINZA': '#868e96'}
-# Azul só para quantidade de chuva; vermelho, laranja e amarelo ficam para nível de alerta.
-CHUVA = [(0, '#f7fbff', '< 10'), (10, '#deebf7', '10-25'), (25, '#c6dbef', '25-40'), (40, '#9ecae1', '40-60'), (60, '#6baed6', '60-100'), (100, '#3182bd', '100+')]
+CHUVA = [(0, '#f1f3f5', '< 10'), (10, '#d0ebff', '10-25'), (25, '#ffd43b', '25-40'), (40, '#ff922b', '40-60'), (60, '#e03131', '60-100'), (100, '#862e9c', '100+')]
 CHUVA_D = [(0, '#ffffff'), (5, '#deebf7'), (10, '#c6dbef'), (20, '#9ecae1'), (30, '#6baed6'), (50, '#4292c6')]  # 6 h e por dia
 def dcor(x):
-    c = CHUVA_D[0][1]
-    for lim, h in CHUVA_D:
-        if x >= lim: c = h
-    return c
+    return ccor(x * 2.2)  # 6 h e por dia: mesma paleta do mapa, ajustada ao período
 def fm(x, n=2): return f'{x:.{n}f}'.replace('.', ',')
 def ccor(x):
     c = CHUVA[0][1]
@@ -256,13 +252,13 @@ for i, r in enumerate(sorted([r for r in ORD if r in REG], key=lambda r: -_rk(r)
     mr = [m for m, rr in MUNREG.items() if rr == r]; om = max(mr, key=lambda m: OBS6.get(m, 0)) if mr else None; ov = OBS6.get(om, 0) if om else 0
     rows.append([P(r.replace('Metropolitana · ', 'Metrop. '), ST['CB']), P(p['n'].replace('Rio de Janeiro ', 'Capital '), ST['C']), P(f"{ov:.0f} ({om})" if ov >= 1 else '0', ST['C']), P((f'<b>{so_r:.0f}</b>' if so_r >= 70 else f'{so_r:.0f}'), ST['C'])] + [P(f'{x:.0f}', ST['C']) for x in v[:3]] +
                 [P(f'<b>{t72(v):.0f}</b>', ST['C']), P(f"{tv:.0f} mm ({tend['n'].replace(' (MG)', '')})", ST['C']), P(dm, ST['C'])])
-    st.append(('BACKGROUND', (2, i), (2, i), colors.HexColor(dcor(ov))))
+    st.append(('BACKGROUND', (2, i), (2, i), colors.HexColor(ccor(ov * 1.5))))
+    if so_r >= 70: st.append(('BACKGROUND', (3, i), (3, i), colors.HexColor('#e9d8c4')))
     for j in range(3): st.append(('BACKGROUND', (4 + j, i), (4 + j, i), colors.HexColor(dcor(v[j]))))
     st.append(('BACKGROUND', (7, i), (7, i), colors.HexColor(ccor(t72(v)))))
     st.append(('BACKGROUND', (8, i), (8, i), colors.HexColor(ccor(tv))))
-    if i % 2 == 0: st.append(('BACKGROUND', (0, i), (1, i), colors.HexColor('#f8f9fa')))
 S.append(tab(rows, [22 * mm, 25 * mm, 25 * mm, 13 * mm, 13 * mm, 12 * mm, 12 * mm, 11 * mm, 30 * mm, W - 163 * mm], st))
-S.append(P('Regiões da mais para a menos crítica (chuva medida e prevista, solo encharcado e aviso). Azul mais escuro = mais chuva. Solo de 70 mm ou mais em negrito. Mapa e tabela: modelo Open-Meteo de ' + F['ts'][11:].replace(':', 'h') + ' (45 pontos, estimativa entre eles). Medida 6 h: maior chuva das últimas 6 h (CEMADEN) entre os municípios da região. Pancadas de 30 a 60 mm em 1 h (aviso laranja) podem cair em qualquer ponto da área hachurada.', ST['S']))
+S.append(P('Regiões da mais para a menos crítica (chuva medida e prevista, solo encharcado e aviso). Solo de 70 mm ou mais em destaque. Mapa e tabela: modelo Open-Meteo de ' + F['ts'][11:].replace(':', 'h') + ' (45 pontos, estimativa entre eles). Medida 6 h: maior chuva das últimas 6 h (CEMADEN) entre os municípios da região. Pancadas de 30 a 60 mm em 1 h (aviso laranja) podem cair em qualquer ponto da área hachurada.', ST['S']))
 S.append(PageBreak())
 
 # --- 2. rios
@@ -299,7 +295,7 @@ rows = [[P(h, ST['T']) for h in ['Nível', 'Quartel', 'CBA', 'Medida 6 h', 'Prev
 for i, q in enumerate(QQ, 1):
     u = q['u']; n = NIV[q['lv']]
     rows.append([P(f'<b>{n}</b>', ST['T']), P(u['d'], ST['C']), P(u['cba'].replace('CBA ', ''), ST['C']), P(f"{q['o6']:.0f} mm", ST['C']), P(f"{q['c24']:.0f} · {q['c72']:.0f} mm", ST['C']), P(f"{q['solo']:.0f} mm", ST['C']), P('; '.join(dict.fromkeys(q['mot'])), ST['C'])])
-    st += [('BACKGROUND', (0, i), (0, i), colors.HexColor(COR[n])), ('BACKGROUND', (3, i), (3, i), colors.HexColor(dcor(q['o6']))), ('BACKGROUND', (4, i), (4, i), colors.HexColor(ccor(q['c72'])))]
+    st += [('BACKGROUND', (0, i), (0, i), colors.HexColor(COR[n])), ('BACKGROUND', (3, i), (3, i), colors.HexColor(ccor(q['o6'] * 1.5))), ('BACKGROUND', (4, i), (4, i), colors.HexColor(ccor(q['c72'])))]
 if len(rows) == 1: rows.append([P('-', ST['C']), P('Nenhum quartel em vermelho ou laranja.', ST['C']), '', '', '', '', ''])
 S.append(tab(rows, [19 * mm, 40 * mm, 10 * mm, 15 * mm, 22 * mm, 15 * mm, W - 121 * mm], st))
 AM = {}
