@@ -12,6 +12,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
+import painel
 from reportlab.platypus import (SimpleDocTemplate, Paragraph, Table, TableStyle, Image, Spacer, PageBreak, KeepTogether)
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -149,12 +151,14 @@ def mapa(path):
 
 # ---------- PDF ----------
 W = A4[0] - 24 * mm
-ST = dict(B=ParagraphStyle('b', fontName='DV', fontSize=8.6, leading=11),
-          S=ParagraphStyle('s', fontName='DV', fontSize=6.9, leading=8.6, textColor=colors.HexColor('#495057')),
+ST = dict(B=ParagraphStyle('b', fontName='DV', fontSize=8.6, leading=11, alignment=TA_JUSTIFY),
+          S=ParagraphStyle('s', fontName='DV', fontSize=6.9, leading=8.6, textColor=colors.HexColor('#495057'), alignment=TA_JUSTIFY),
+          K=ParagraphStyle('k', fontName='DV', fontSize=6.9, leading=8.6, textColor=colors.HexColor('#495057'), alignment=TA_CENTER),
+          J=ParagraphStyle('j', fontName='DV', fontSize=7.4, leading=8.9, alignment=TA_JUSTIFY),
           H=ParagraphStyle('h', fontName='DVB', fontSize=10.5, leading=13, spaceBefore=5, spaceAfter=3, textColor=colors.HexColor('#1b2430')),
-          T=ParagraphStyle('t', fontName='DVB', fontSize=7.2, leading=8.6, textColor=colors.white),
-          C=ParagraphStyle('c', fontName='DV', fontSize=7.4, leading=8.9),
-          CB=ParagraphStyle('cb', fontName='DVB', fontSize=7.4, leading=8.9))
+          T=ParagraphStyle('t', fontName='DVB', fontSize=7.2, leading=8.6, textColor=colors.white, alignment=TA_CENTER),
+          C=ParagraphStyle('c', fontName='DV', fontSize=7.4, leading=8.9, alignment=TA_CENTER),
+          CB=ParagraphStyle('cb', fontName='DVB', fontSize=7.4, leading=8.9, alignment=TA_CENTER))
 P = Paragraph
 def hdr(c, d):
     w, h = A4
@@ -166,14 +170,15 @@ def hdr(c, d):
     c.setFont('DV', 6.5); c.setFillColor(colors.HexColor('#868e96'))
     c.drawString(12 * mm, 8 * mm, 'Apoio à decisão. Previsão de modelo numérico (não oficial). Não substitui os avisos do INMET, do CEMADEN e da Defesa Civil.')
     c.drawRightString(w - 12 * mm, 8 * mm, f'Página {d.page} de 2')
+    painel.rodape(c, 12 * mm, 4.5 * mm, w)
 
 def kpi(v, l, cor):
-    return [P(f'<font size=15 color="{cor}"><b>{v}</b></font>', ST['B']), P(l, ST['S'])]
+    return [P(f'<font size=15 color="{cor}"><b>{v}</b></font>', ST['C']), P(l, ST['K'])]
 
 def tab(rows, cw, st=()):
     t = Table(rows, colWidths=cw, repeatRows=1)
     t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1b2430')), ('GRID', (0, 0), (-1, -1), .3, colors.HexColor('#dee2e6')),
-                           ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('TOPPADDING', (0, 0), (-1, -1), 1.6), ('BOTTOMPADDING', (0, 0), (-1, -1), 1.6),
+                           ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'), ('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('TOPPADDING', (0, 0), (-1, -1), 1.6), ('BOTTOMPADDING', (0, 0), (-1, -1), 1.6),
                            ('LEFTPADDING', (0, 0), (-1, -1), 3), ('RIGHTPADDING', (0, 0), (-1, -1), 3)] + list(st)))
     return t
 
@@ -192,6 +197,7 @@ t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f8f9fa
                        ('LINEABOVE', (2, 0), (2, 0), 3, colors.HexColor(k[2][0].text.split('"')[1])), ('LINEABOVE', (3, 0), (3, 0), 3, colors.HexColor(k[3][0].text.split('"')[1])),
                        ('VALIGN', (0, 0), (-1, -1), 'TOP'), ('BOTTOMPADDING', (0, -1), (-1, -1), 4)]))
 S.append(t)
+S.append(Spacer(1, 3)); S.append(painel.caixa(ST['J'], W))
 
 # --- 1. onde vai chover
 S.append(P('1. Onde vai chover e quanto (próximas 72 h)', ST['H']))
@@ -288,7 +294,7 @@ if PREV:
     dd = t72(top['v']) - t72(PV.get(top['n'], top)['v'])
     big = [p for p in F['pts'] if p['n'] in PV and abs(t72(p['v']) - t72(PV[p['n']]['v'])) >= 15]
     if big: dec.append(f"<b>Confiança:</b> a previsão mudou 15 mm ou mais em {len(big)} pontos desde {PREV['forecast']['ts'][11:].replace(':', 'h')}. Reavaliar na próxima rodada antes de mover recursos entre CBA.")
-S.append(tab([[P('Nº', ST['T']), P('Decisão', ST['T'])]] + [[P(str(i), ST['CB']), P(x, ST['C'])] for i, x in enumerate(dec, 1)], [8 * mm, W - 8 * mm]))
+S.append(tab([[P('Nº', ST['T']), P('Decisão', ST['T'])]] + [[P(str(i), ST['CB']), P(x, ST['J'])] for i, x in enumerate(dec, 1)], [8 * mm, W - 8 * mm]))
 S.append(P(f"Fontes: CEMADEN, SGB, ANA, INMET (avisos), Open-Meteo, cálculo de alerta do monitor (PTO Operação Extremos). Dados até {D['gerado_txt']}. Sem dados do Sisgeo.", ST['S']))
 
 doc = SimpleDocTemplate(OUT, pagesize=A4, leftMargin=12 * mm, rightMargin=12 * mm, topMargin=24 * mm, bottomMargin=13 * mm,
