@@ -9,8 +9,14 @@ import os
 D = json.load(open(os.environ.get('MEC_DATA', '/home/claude/site/data.json')))
 F = {p['n']: p for p in D['forecast']['pts']}
 LAR_HOJE = set(D.get('inmet_laranja') or [])
-# laranja de 06/12 (aviso 56603, consulta direta à API do INMET às 14h)
-LAR_AMANHA = set('Angra dos Reis, Areal, Barra do Piraí, Barra Mansa, Comendador Levy Gasparian, Duque de Caxias, Engenheiro Paulo de Frontin, Itaguaí, Itatiaia, Japeri, Mangaratiba, Mendes, Miguel Pereira, Nova Iguaçu, Paracambi, Paraíba do Sul, Paraty, Paty do Alferes, Petrópolis, Pinheiral, Piraí, Porto Real, Quatis, Resende, Rio Claro, Rio das Flores, São José do Vale do Rio Preto, Sapucaia, Seropédica, Teresópolis, Três Rios, Valença, Vassouras, Volta Redonda'.split(', '))
+# laranja do dia seguinte: lista guardada pelo coletor (inmet_lar_dias); sem ela, usa a lista de hoje
+import datetime as _dt
+_am = (_dt.datetime.strptime(D['forecast']['ts'][:10], '%d/%m/%Y') + _dt.timedelta(days=1)).strftime('%d/%m')
+LAR_AMANHA = set()
+for _a in D.get('inmet_lar_dias') or []:
+    _k = lambda t: (t[3:5], t[:2])
+    if _k(_a['ini']) <= _k(_am) <= _k(_a['fim']): LAR_AMANHA |= set(_a['ms'])
+if not D.get('inmet_lar_dias'): LAR_AMANHA = set(LAR_HOJE)
 # solo: maior chuva de 72 h medida pelo CEMADEN no município (só estações com leitura de até 2 h)
 SOLO = {}
 for s in D['plu']['st']:
@@ -82,7 +88,7 @@ def tabela(P, TH, TC, W, curto=False):
     return t
 
 
-LEG = ('Valores em mm, modelo Open-Meteo de 13h46 de 05/12 (não é previsão oficial). Cores: azul 5 a 25 mm; laranja 25 a 40 mm; vermelho 40 mm ou mais. '
+LEG = ('Valores em mm, modelo Open-Meteo de ' + D['forecast']['ts'][11:].replace(':', 'h') + ' de ' + D['forecast']['ts'][:5] + ' (não é previsão oficial). Cores: azul 5 a 25 mm; laranja 25 a 40 mm; vermelho 40 mm ou mais. '
        'Solo 72 h: maior chuva medida pelo CEMADEN no município (destacado com 70 mm ou mais). Aviso INMET: L laranja, A amarelo. '
        'Nível 36 h (hoje 14h até 06/12 23h59): Alto com 40 mm ou mais, ou 25 mm ou mais sobre solo com 70 mm ou mais; Moderado com 20 mm ou mais, ou 15 mm ou mais sobre solo encharcado. '
        'O modelo suaviza a chuva: pancadas de 30 a 60 mm em 1 h (faixa do aviso laranja) podem acontecer em qualquer ponto da área do aviso.')

@@ -217,6 +217,8 @@ def inmet(d):
     d['inmet_vento'] = [dict(id=a['id'], tipo=a['tipo'], cor=a['_cor'], nv=a['_nv'], vig=a['_vig'], ini=a['ini'], fim=a['fim'], ms=a['_ms'])
                         for a in out if re.search(r'vendaval|vento', a['tipo'], re.I)]
     d['inmet_laranja'] = sorted(lar)
+    # municípios de cada aviso de chuva/tempestade laranja ou vermelho (hoje e futuros), para a análise da chuva prevista
+    d['inmet_lar_dias'] = [dict(ini=a['ini'], fim=a['fim'], cor=a['_cor'], ms=sorted(a['_ms'])) for a in out if a['_nv'] >= 2 and not re.search(r'calor|umidade|vento|vendaval', a['tipo'], re.I)]
     d['inmet_txt'] = txt + f' Consulta de {NOW:%d/%m %Hh%M}.'
     d['_inmet_top'] = (vig[0]['_cor'], len(vig[0]['_ms'])) if vig else None
     return f'{len(out)} avisos'
