@@ -4,6 +4,10 @@ nível e tendência dos rios, e quartéis que precisam de alerta (monitor + prev
 Uso: MEC_DATA=data.json [MEC_PREV=snapshot_anterior.json] python3 rdeo.py NUM EMISSAO SAIDA.pdf
 """
 import json, os, sys, math
+try:
+    import notrav  # troca travessão por hífen
+except ImportError:
+    pass
 import matplotlib; matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon as MPoly, Patch
@@ -56,9 +60,11 @@ VERM = set(D.get('inmet_vermelho') or [])
 
 # ---------- solo (72 h medida, CEMADEN, leituras até 2 h) ----------
 SOLO = {}
+OBS6 = {}  # chuva medida nas últimas 6 h
 for s in D['plu']['st']:
     if s[3] == 'RJ' and s[16] <= 120 and s[13] is not None:
         SOLO[s[2]] = max(SOLO.get(s[2], 0), s[13])
+        if s[9] is not None: OBS6[s[2]] = max(OBS6.get(s[2], 0), s[9])
 
 # ---------- rios ----------
 def rstat(s):
@@ -83,6 +89,9 @@ def quartel(u):
     mus = set(u.get('mu') or []) | {u['m']}
     v = idw(u['la'], u['lo']); c72 = t72(v); c24 = u.get('p24') or (v[0] + v[1])
     solo = u.get('a72') or 0
+    o6 = max([OBS6.get(m, 0) for m in mus] or [0])
+    c72p = c72; c72 = c72 + o6  # chuva que já caiu nas últimas 6 h entra na conta
+    txt72 = (f'{o6:.0f} mm medidos em 6 h + {c72p:.0f} previstos' if o6 >= 10 else f'{c72:.0f} mm em 72 h')
     av = set().union(*[LAR.get(m, set()) for m in mus]) if mus else set()
     verm = bool(mus & VERM)
     rio = max([RIOMUN.get(m, (0, '', False)) for m in mus], key=lambda x: x[0])
@@ -99,14 +108,15 @@ def quartel(u):
     if jus and rio[0] < 1: up(1, f'cheia a montante ({jus[0]})')
     if verm: up(3, 'aviso vermelho')
     if av and c24 >= 50: up(3, f'{c24:.0f} mm em 24 h com aviso laranja')
-    elif av and c72 >= 60 and solo >= 70: up(3, f'{c72:.0f} mm em 72 h sobre solo encharcado')
-    elif av and c72 >= 40: up(2, f'{c72:.0f} mm em 72 h com aviso laranja')
-    elif c72 >= 30 and solo >= 70: up(2, f'{c72:.0f} mm em 72 h sobre solo encharcado ({solo:.0f} mm)')
-    elif av and c72 >= 20: up(1, f"{c72:.0f} mm em 72 h; aviso laranja {' e '.join(sorted(av, reverse=True))}")
-    elif c72 >= 30: up(1, f'{c72:.0f} mm em 72 h')
+    elif av and c72 >= 60 and solo >= 70: up(3, f'{txt72} sobre solo encharcado ({solo:.0f} mm)')
+    elif o6 >= 30 and solo >= 70: up(3, f'{o6:.0f} mm em 6 h sobre solo encharcado ({solo:.0f} mm)')
+    elif av and c72 >= 40: up(2, f'{txt72}, com aviso laranja')
+    elif c72 >= 30 and solo >= 70: up(2, f'{txt72} sobre solo encharcado ({solo:.0f} mm)')
+    elif av and c72 >= 20: up(1, f"{txt72}; aviso laranja {' e '.join(sorted(av, reverse=True))}")
+    elif c72 >= 30: up(1, txt72)
     if u.get('vn'): up(2, f"vento (rajada {u.get('vg') or ''} km/h)")
     if u.get('w') and lv < 1: up(1, 'observação do monitor')
-    return dict(u=u, lv=lv, mot=mot, c24=c24, c72=c72, solo=solo, av=av)
+    return dict(u=u, lv=lv, mot=mot, c24=c24, c72=c72p, o6=o6, solo=solo, av=av)
 Q = [quartel(u) for u in D['obm']['u'] if not u.get('esp')]
 NIV = {3: 'VERMELHO', 2: 'LARANJA', 1: 'AMARELO', 0: 'VERDE'}
 cnt = {k: sum(1 for q in Q if q['lv'] == k) for k in range(4)}
@@ -202,12 +212,18 @@ S.append(Spacer(1, 3)); S.append(painel.caixa(ST['J'], W))
 # --- 1. onde vai chover
 S.append(P('1. Onde vai chover e quanto (próximas 72 h)', ST['H']))
 mapa('/tmp/rdeo_mapa.png'); S.append(Image('/tmp/rdeo_mapa.png', width=W, height=W * 5.0 / 8.2))
+# município -> região (pela região do ponto de previsão mais próximo)
+MUNREG = {}
+for f_ in D['mun']['features']:
+    g_ = f_['geometry']; pl_ = g_['coordinates'][0] if g_['type'] == 'MultiPolygon' else g_['coordinates']
+    xs_ = [c[0] for c in pl_[0]]; ys_ = [c[1] for c in pl_[0]]; la_, lo_ = sum(ys_) / len(ys_), sum(xs_) / len(xs_)
+    MUNREG[f_['properties']['n']] = min((p for p in PTS if '(MG)' not in p['n']), key=lambda p: math.hypot(la_ - p['lat'], lo_ - p['lon']))['reg']
 # tabela por região: maior valor entre os pontos da região, por dia
 REG = {}
 for p in F['pts']: REG.setdefault(p['reg'], []).append(p)
 ORD = ['Médio Paraíba', 'Centro-Sul', 'Costa Verde', 'Serrana', 'Metropolitana · Capital', 'Metropolitana · Baixada', 'Metropolitana · Oeste', 'Metropolitana · Leste', 'Baixadas Litorâneas', 'Norte', 'Noroeste', 'Cabeceiras em MG']
 PV = {p['n']: p for p in (PREV['forecast']['pts'] if PREV else [])}
-rows = [[P(h, ST['T']) for h in ['Região', 'Ponto mais chuvoso', DAYS[0].replace('–', '-'), DAYS[1], DAYS[2], '72 h', 'Tendência ' + DAYS[3] + ' e ' + DAYS[4], 'Mudou desde ' + (PREV['forecast']['ts'][11:].replace(':', 'h') if PREV else '-')]]]
+rows = [[P(h, ST['T']) for h in ['Região', 'Ponto mais chuvoso', 'Medida 6 h (máx.)', DAYS[0].replace('–', '-'), DAYS[1], DAYS[2], '72 h', 'Tendência ' + DAYS[3] + ' e ' + DAYS[4], 'Mudou desde ' + (PREV['forecast']['ts'][11:].replace(':', 'h') if PREV else '-')]]]
 st = []
 for i, r in enumerate([r for r in ORD if r in REG], 1):
     p = max(REG[r], key=lambda p: t72(p['v'])); v = p['v']
@@ -216,18 +232,20 @@ for i, r in enumerate([r for r in ORD if r in REG], 1):
     if p['n'] in PV:
         dd = t72(v) - t72(PV[p['n']]['v'][1:4] if PREV['forecast']['days'][0].startswith('Hoje') and False else PV[p['n']]['v'])
         dm = f"{'+' if dd >= 0 else ''}{dd:.0f} mm"
-    rows.append([P(r.replace('Metropolitana · ', 'Metrop. '), ST['CB']), P(p['n'].replace('Rio de Janeiro ', 'Capital '), ST['C'])] + [P(f'{x:.0f}', ST['C']) for x in v[:3]] +
+    mr = [m for m, rr in MUNREG.items() if rr == r]; om = max(mr, key=lambda m: OBS6.get(m, 0)) if mr else None; ov = OBS6.get(om, 0) if om else 0
+    rows.append([P(r.replace('Metropolitana · ', 'Metrop. '), ST['CB']), P(p['n'].replace('Rio de Janeiro ', 'Capital '), ST['C']), P(f"{ov:.0f} ({om})" if ov >= 1 else '0', ST['C'])] + [P(f'{x:.0f}', ST['C']) for x in v[:3]] +
                 [P(f'<b>{t72(v):.0f}</b>', ST['C']), P(f"{tv:.0f} mm ({tend['n'].replace(' (MG)', '')})", ST['C']), P(dm, ST['C'])])
-    for j in range(3): st.append(('BACKGROUND', (2 + j, i), (2 + j, i), colors.HexColor(ccor(v[j] * 2.2))))
-    st.append(('BACKGROUND', (5, i), (5, i), colors.HexColor(ccor(t72(v)))))
-    st.append(('BACKGROUND', (6, i), (6, i), colors.HexColor(ccor(tv))))
-S.append(tab(rows, [27 * mm, 33 * mm, 15 * mm, 13 * mm, 13 * mm, 13 * mm, 37 * mm, W - 151 * mm], st))
-S.append(P('Mapa e tabela: modelo Open-Meteo de ' + F['ts'][11:].replace(':', 'h') + ' (45 pontos, estimativa entre eles). Cores por dia na mesma escala do mapa ajustada ao dia. Pancadas de 30 a 60 mm em 1 h (aviso laranja) podem cair em qualquer ponto da área hachurada.', ST['S']))
+    st.append(('BACKGROUND', (2, i), (2, i), colors.HexColor(ccor(ov * 1.5))))
+    for j in range(3): st.append(('BACKGROUND', (3 + j, i), (3 + j, i), colors.HexColor(ccor(v[j] * 2.2))))
+    st.append(('BACKGROUND', (6, i), (6, i), colors.HexColor(ccor(t72(v)))))
+    st.append(('BACKGROUND', (7, i), (7, i), colors.HexColor(ccor(tv))))
+S.append(tab(rows, [24 * mm, 29 * mm, 25 * mm, 14 * mm, 11 * mm, 11 * mm, 11 * mm, 33 * mm, W - 158 * mm], st))
+S.append(P('Mapa e tabela: modelo Open-Meteo de ' + F['ts'][11:].replace(':', 'h') + ' (45 pontos, estimativa entre eles). Medida 6 h: maior chuva das últimas 6 h (CEMADEN) entre os municípios da região. Cores por dia na mesma escala do mapa ajustada ao dia. Pancadas de 30 a 60 mm em 1 h (aviso laranja) podem cair em qualquer ponto da área hachurada.', ST['S']))
 S.append(PageBreak())
 
 # --- 2. rios
 S.append(P('2. Rios: nível e tendência', ST['H']))
-SEL = sorted(RIOS, key=lambda s: (-rstat(s), -s['now'] / s['cotas'][1]))
+SEL = sorted([s for s in RIOS if rstat(s) or abs(s['d6'] or 0) >= 20], key=lambda s: (-rstat(s), -s['now'] / s['cotas'][1]))
 rows = [[P(h, ST['T']) for h in ['Rio · estação', 'Nível agora', 'Atenção · alerta · inundação', 'Situação', '6 h', '24 h', 'Leitura', 'O que esperar']]]; st = []
 def espera(s):
     st_ = rstat(s); d6 = s['d6'] or 0
@@ -236,7 +254,7 @@ def espera(s):
     if kw:
         bp = [p for p in F['pts'] if kw in (p.get('bacia') or '')]
         tv = max(p['v'][3] + p['v'][4] for p in bp)
-        if tv >= 20: chuva = f'; até {tv:.0f} mm previstos na bacia em {DAYS[3]} e {DAYS[4]}'
+        if tv >= 20: chuva = f'; {tv:.0f} mm na bacia em {DAYS[3][:2]} e {DAYS[4]}'
     if st_ >= 2 and d6 <= 0: return 'Passou o pico; desce devagar' + chuva
     if st_ >= 2: return 'Ainda sobe; acompanhar de hora em hora' + chuva
     if d6 < -10: return 'Descendo' + chuva
@@ -250,28 +268,28 @@ for i, s in enumerate(SEL, 1):
     cc = ['#d3f9d8', '#fff3bf', '#ffd8a8', '#ffc9c9'][x]
     st += [('BACKGROUND', (3, i), (3, i), colors.HexColor(cc)), ('TEXTCOLOR', (4, i), (4, i), colors.HexColor('#c92a2a' if d6 > 2 else '#2b8a3e' if d6 < -2 else '#495057'))]
 S.append(tab(rows, [40 * mm, 17 * mm, 27 * mm, 20 * mm, 13 * mm, 12 * mm, 11 * mm, W - 140 * mm], st))
-S.append(P('Fontes: SGB e ANA. 6 h e 24 h: variação em cm. Leitura: hora do dado. Só estações com cotas oficiais de referência.', ST['S']))
+S.append(P('Fontes: SGB e ANA. 6 h e 24 h: variação em cm. Leitura: hora do dado. Só estações com cotas oficiais, acima da atenção ou com variação de 20 cm ou mais em 6 h; as demais estão normais e estáveis (ver o painel).', ST['S']))
 
 # --- 3. quartéis
 S.append(P('3. Quartéis que precisam estar em alerta', ST['H']))
 QQ = sorted([q for q in Q if q['lv'] >= 2], key=lambda q: (-q['lv'], q['u']['cba'], -q['c72']))
-rows = [[P(h, ST['T']) for h in ['Nível', 'Quartel', 'CBA', 'Chuva 24 h · 72 h', 'Solo 72 h', 'Motivo']]]; st = []
+rows = [[P(h, ST['T']) for h in ['Nível', 'Quartel', 'CBA', 'Medida 6 h', 'Prevista 24 h · 72 h', 'Solo 72 h', 'Motivo']]]; st = []
 for i, q in enumerate(QQ, 1):
     u = q['u']; n = NIV[q['lv']]
-    rows.append([P(f'<b>{n}</b>', ST['T']), P(u['d'], ST['C']), P(u['cba'].replace('CBA ', ''), ST['C']), P(f"{q['c24']:.0f} · {q['c72']:.0f} mm", ST['C']), P(f"{q['solo']:.0f} mm", ST['C']), P('; '.join(dict.fromkeys(q['mot'])), ST['C'])])
-    st += [('BACKGROUND', (0, i), (0, i), colors.HexColor(COR[n])), ('BACKGROUND', (3, i), (3, i), colors.HexColor(ccor(q['c72'])))]
-if len(rows) == 1: rows.append([P('-', ST['C']), P('Nenhum quartel em vermelho ou laranja.', ST['C']), '', '', '', ''])
-S.append(tab(rows, [19 * mm, 43 * mm, 11 * mm, 25 * mm, 16 * mm, W - 114 * mm], st))
+    rows.append([P(f'<b>{n}</b>', ST['T']), P(u['d'], ST['C']), P(u['cba'].replace('CBA ', ''), ST['C']), P(f"{q['o6']:.0f} mm", ST['C']), P(f"{q['c24']:.0f} · {q['c72']:.0f} mm", ST['C']), P(f"{q['solo']:.0f} mm", ST['C']), P('; '.join(dict.fromkeys(q['mot'])), ST['C'])])
+    st += [('BACKGROUND', (0, i), (0, i), colors.HexColor(COR[n])), ('BACKGROUND', (3, i), (3, i), colors.HexColor(ccor(q['o6'] * 1.5))), ('BACKGROUND', (4, i), (4, i), colors.HexColor(ccor(q['c72'])))]
+if len(rows) == 1: rows.append([P('-', ST['C']), P('Nenhum quartel em vermelho ou laranja.', ST['C']), '', '', '', '', ''])
+S.append(tab(rows, [19 * mm, 40 * mm, 10 * mm, 15 * mm, 22 * mm, 15 * mm, W - 121 * mm], st))
 AM = {}
 for q in Q:
     if q['lv'] == 1: AM.setdefault(q['u']['cba'], []).append(q['u']['d'])
-txt = ' '.join(f"<b>{c}:</b> {', '.join(sorted(v))}." for c, v in sorted(AM.items()))
+txt = ' · '.join(f"<b>{c}</b> {len(v)}" for c, v in sorted(AM.items())) + '. Lista completa no painel (camada Quartéis).'
 S.append(Spacer(1, 2))
 t = Table([[P('<b>AMARELO</b>', ST['T']), P(f'{cnt[1]} quartéis em atenção. ' + txt, ST['S'])]], colWidths=[19 * mm, W - 19 * mm])
 t.setStyle(TableStyle([('BACKGROUND', (0, 0), (0, 0), colors.HexColor(COR['AMARELO'])), ('BACKGROUND', (1, 0), (1, 0), colors.HexColor('#fff9db')), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')]))
 S.append(t)
 S.append(P('Regra do nível (por quartel, com os municípios da sua área): <font color="#c92a2a"><b>VERMELHO</b></font> com nível 2 do monitor, rio em inundação, rio acima do alerta e subindo, aviso vermelho, ou com aviso laranja: 50 mm em 24 h ou 60 mm em 72 h sobre solo encharcado. '
-           '<font color="#e8590c"><b>LARANJA</b></font> com nível 1 do monitor, rio acima do alerta, vento forte, 40 mm em 72 h com aviso laranja, ou 30 mm em 72 h sobre solo com 70 mm ou mais. '
+           'A chuva medida nas últimas 6 h soma com a prevista; 30 mm em 6 h sobre solo encharcado já é VERMELHO. <font color="#e8590c"><b>LARANJA</b></font> com nível 1 do monitor, rio acima do alerta, vento forte, 40 mm em 72 h com aviso laranja, ou 30 mm em 72 h sobre solo com 70 mm ou mais. '
            '<font color="#c99700"><b>AMARELO</b></font> com rio na atenção, 20 mm em 72 h com aviso laranja, 30 mm em 72 h, ou observação do monitor. Use as unidades especializadas (CBA VIII e X) somente por ordem do Secretário.', ST['S']))
 open('/tmp/rdeo_q.json', 'w').write(json.dumps([[q['u']['d'], q['u']['cba'], NIV[q['lv']], round(q['c24']), round(q['c72']), q['solo'], q['mot']] for q in QQ], ensure_ascii=False))
 

@@ -19,9 +19,11 @@ for _a in D.get('inmet_lar_dias') or []:
 if not D.get('inmet_lar_dias'): LAR_AMANHA = set(LAR_HOJE)
 # solo: maior chuva de 72 h medida pelo CEMADEN no município (só estações com leitura de até 2 h)
 SOLO = {}
+OBS6 = {}  # chuva medida nas últimas 6 h (CEMADEN), entra no nível de risco
 for s in D['plu']['st']:
     if s[3] == 'RJ' and s[16] <= 120 and s[13] is not None:
         SOLO[s[2]] = max(SOLO.get(s[2], 0), s[13])
+        if s[9] is not None: OBS6[s[2]] = max(OBS6.get(s[2], 0), s[9])
 
 # área -> (ponto de previsão, município do solo/aviso)
 AREAS = [
@@ -39,7 +41,7 @@ AREAS = [
 
 
 def nivel(c36, solo):
-    """Regra simples e explícita: chuva prevista em 36 h (hoje 14h até 06/12 23h) e solo de 72 h."""
+    """Regra simples e explícita: chuva prevista de agora até o fim de amanhã e solo de 72 h."""
     if c36 >= 40 or (c36 >= 25 and solo >= 70): return 'Alto'
     if c36 >= 20 or (c36 >= 15 and solo >= 70): return 'Moderado'
     return 'Baixo'
@@ -50,10 +52,10 @@ def linhas():
     for reg, pt, mun in AREAS:
         p = F.get(pt)
         if not p: continue
-        v = p['v']; c36 = v[0] + v[1]; solo = SOLO.get(mun) if mun else None
+        v = p['v']; c36 = v[0] + v[1]; solo = SOLO.get(mun) if mun else None; o6 = OBS6.get(mun, 0) if mun else 0
         av = ('L' if mun in LAR_HOJE else 'A') + '/' + ('L' if mun in LAR_AMANHA else 'A') if mun else '-'
         out.append(dict(reg=reg, pt=pt.replace('Rio de Janeiro ', 'Capital ').replace('(MG)', 'MG'), v=v, tot=p['tot'], c36=c36, solo=solo,
-                        av=av, niv=nivel(c36, solo or 0), mun=mun))
+                        av=av, o6=o6, niv=nivel(c36 + o6, solo or 0), mun=mun))
     return out
 
 
@@ -72,13 +74,14 @@ def tabela(P, TH, TC, W, curto=False):
     L = linhas()
     if curto: L = [x for x in L if x['niv'] != 'Baixo' or x['reg'] in ('Capital', 'Cabeceiras em MG')]
     d = D['forecast']['days']
-    hd = ['Área', 'Ponto', 'Hoje 14h-24h', d[1], d[2], d[3], d[4], '5 dias', 'Solo 72 h', 'Aviso hoje/amanhã', 'Nível 36 h']
+    hd = ['Área', 'Ponto', 'Medida 6 h', d[0].replace('–', '-'), d[1], d[2], d[3], d[4], 'Solo 72 h', 'Aviso hoje/amanhã', 'Nível']
     rows = [[P(h, TH) for h in hd]]; st = []
     for i, x in enumerate(L, 1):
         f = lambda n: f'{n:.0f}'
-        rows.append([P(x['reg'], TC), P(x['pt'], TC)] + [P(f(n), TC) for n in x['v']] + [P(f(x['tot']), TC),
+        rows.append([P(x['reg'], TC), P(x['pt'], TC), P('-' if not x['mun'] else f(x['o6']), TC)] + [P(f(n), TC) for n in x['v']] + [
                     P(('-' if not x['mun'] else 's/d') if x['solo'] is None else f(x['solo']), TC), P(x['av'], TC), P(f"<b>{x['niv']}</b>", TC)])
-        for j, n in enumerate(x['v']): st.append(('BACKGROUND', (2 + j, i), (2 + j, i), _cor(n)))
+        st.append(('BACKGROUND', (2, i), (2, i), _cor(x['o6'])))
+        for j, n in enumerate(x['v']): st.append(('BACKGROUND', (3 + j, i), (3 + j, i), _cor(n)))
         if x['solo'] and x['solo'] >= 70: st.append(('BACKGROUND', (8, i), (8, i), colors.HexColor('#e9d8c4')))
         st.append(('TEXTCOLOR', (10, i), (10, i), NC[x['niv']]))
     cw = [24 * mm, 27 * mm] + [12 * mm] * 6 + [13 * mm, 15 * mm]; cw.append(W - sum(cw))
@@ -90,7 +93,7 @@ def tabela(P, TH, TC, W, curto=False):
 
 LEG = ('Valores em mm, modelo Open-Meteo de ' + D['forecast']['ts'][11:].replace(':', 'h') + ' de ' + D['forecast']['ts'][:5] + ' (não é previsão oficial). Cores: azul 5 a 25 mm; laranja 25 a 40 mm; vermelho 40 mm ou mais. '
        'Solo 72 h: maior chuva medida pelo CEMADEN no município (destacado com 70 mm ou mais). Aviso INMET: L laranja, A amarelo. '
-       'Nível 36 h (hoje 14h até 06/12 23h59): Alto com 40 mm ou mais, ou 25 mm ou mais sobre solo com 70 mm ou mais; Moderado com 20 mm ou mais, ou 15 mm ou mais sobre solo encharcado. '
+       'Nível: soma a chuva medida nas últimas 6 h com a prevista de agora até o fim de ' + D['forecast']['days'][1] + '. Alto com 40 mm ou mais, ou 25 mm ou mais sobre solo com 70 mm ou mais; Moderado com 20 mm ou mais, ou 15 mm ou mais sobre solo encharcado. '
        'O modelo suaviza a chuva: pancadas de 30 a 60 mm em 1 h (faixa do aviso laranja) podem acontecer em qualquer ponto da área do aviso.')
 
 
@@ -98,15 +101,15 @@ def figura(path='prev_vs_solo.png'):
     import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
     plt.rcParams['font.family'] = 'DejaVu Sans'
     L = [x for x in linhas() if x['solo'] is not None]
-    L = sorted(L, key=lambda x: x['c36'] + 0.4 * x['solo'])
+    L = sorted(L, key=lambda x: x['c36'] + x['o6'] + 0.4 * x['solo'])
     fig, ax = plt.subplots(figsize=(9, 5.2))
     y = range(len(L))
     ax.barh([i - .2 for i in y], [x['solo'] for x in L], height=.38, color='#b89a74', label='Chuva que já caiu (72 h, CEMADEN)')
-    ax.barh([i + .2 for i in y], [x['c36'] for x in L], height=.38, color=[NC[x['niv']].hexval().replace('0x', '#') for x in L], label='Chuva prevista: hoje 14h até 06/12 23h59')
+    ax.barh([i + .2 for i in y], [x['c36'] + x['o6'] for x in L], height=.38, color=[NC[x['niv']].hexval().replace('0x', '#') for x in L], label='Chuva medida em 6 h + prevista: ' + D['forecast']['days'][0].replace('–', '-').lower() + ' e ' + D['forecast']['days'][1])
     ax.set_yticks(list(y)); ax.set_yticklabels([x['pt'] for x in L], fontsize=8)
     ax.axvline(40, color='#c92a2a', ls='--', lw=.8); ax.text(40.5, len(L) - .7, '40 mm', color='#c92a2a', fontsize=7)
     ax.axvline(70, color='#7a5a32', ls=':', lw=.8); ax.text(70.5, len(L) - .7, 'solo encharcado (70 mm)', color='#7a5a32', fontsize=7)
-    for i, x in enumerate(L): ax.text(x['c36'] + 1, i + .2, f"{x['c36']:.0f}", va='center', fontsize=6.8)
+    for i, x in enumerate(L): ax.text(x['c36'] + x['o6'] + 1, i + .2, f"{x['c36'] + x['o6']:.0f}", va='center', fontsize=6.8)
     ax.set_xlabel('mm'); ax.legend(loc='lower right', fontsize=7.5, framealpha=.95)
     ax.spines[['top', 'right']].set_visible(False); ax.set_ylim(-.7, len(L) - .2)
     plt.tight_layout(); plt.savefig(path, dpi=180); plt.close(); return path
