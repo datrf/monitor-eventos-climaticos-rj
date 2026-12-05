@@ -230,12 +230,16 @@ REG = {}
 for p in F['pts']: REG.setdefault(p['reg'], []).append(p)
 ORD = ['Médio Paraíba', 'Centro-Sul', 'Costa Verde', 'Serrana', 'Metropolitana · Capital', 'Metropolitana · Baixada', 'Metropolitana · Oeste', 'Metropolitana · Leste', 'Baixadas Litorâneas', 'Norte', 'Noroeste', 'Cabeceiras em MG']
 PV = {p['n']: p for p in (PREV['forecast']['pts'] if PREV else [])}
-rows = [[P(h, ST['T']) for h in ['Região', 'Ponto mais chuvoso', 'Medida 6 h (máx.)', DAYS[0].replace('–', '-'), DAYS[1], DAYS[2], '72 h', 'Tendência ' + DAYS[3] + ' e ' + DAYS[4], 'Mudou desde ' + (PREV['forecast']['ts'][11:].replace(':', 'h') if PREV else '-')]]]
+rows = [[P(h, ST['T']) for h in ['Região', 'Pontos', 'Ponto mais chuvoso', 'Medida 6 h (máx.)', 'Solo 72 h (máx.)', DAYS[0].replace('–', '-'), DAYS[1], DAYS[2], '72 h', 'Tendência ' + DAYS[3] + ' e ' + DAYS[4], 'Mudou desde ' + (PREV['forecast']['ts'][11:].replace(':', 'h') if PREV else '-')]]]
 st = []
 def _rk(r):
+    # mesmo critério dos quartéis: (maior chuva medida em 6 h + maior prevista em 72 h) x fator de solo + aviso
     p = max(REG[r], key=lambda p: t72(p['v'])); mr = [m for m, rr in MUNREG.items() if rr == r]
-    return max([OBS6.get(m, 0) for m in mr] or [0]) + t72(p['v'])
-for i, r in enumerate(sorted([r for r in ORD if r in REG], key=lambda r: -_rk(r)), 1):
+    o6 = max([OBS6.get(m, 0) for m in mr] or [0]); so = max([SOLO.get(m, 0) for m in mr] or [0])
+    av = 25 if any(m in VERM for m in mr) else 10 if any(m in LAR for m in mr) else 0
+    return (o6 + t72(p['v'])) * min(2.0, 1 + so / 100) + av, so
+for i, r in enumerate(sorted([r for r in ORD if r in REG], key=lambda r: -_rk(r)[0]), 1):
+    pts_r, so_r = _rk(r)
     p = max(REG[r], key=lambda p: t72(p['v'])); v = p['v']
     tend = max(REG[r], key=lambda p: p['v'][3] + p['v'][4]); tv = tend['v'][3] + tend['v'][4]
     dm = ''
@@ -243,14 +247,15 @@ for i, r in enumerate(sorted([r for r in ORD if r in REG], key=lambda r: -_rk(r)
         dd = t72(v) - t72(PV[p['n']]['v'][1:4] if PREV['forecast']['days'][0].startswith('Hoje') and False else PV[p['n']]['v'])
         dm = f"{'+' if dd >= 0 else ''}{dd:.0f} mm"
     mr = [m for m, rr in MUNREG.items() if rr == r]; om = max(mr, key=lambda m: OBS6.get(m, 0)) if mr else None; ov = OBS6.get(om, 0) if om else 0
-    rows.append([P(r.replace('Metropolitana · ', 'Metrop. '), ST['CB']), P(p['n'].replace('Rio de Janeiro ', 'Capital '), ST['C']), P(f"{ov:.0f} ({om})" if ov >= 1 else '0', ST['C'])] + [P(f'{x:.0f}', ST['C']) for x in v[:3]] +
+    rows.append([P(r.replace('Metropolitana · ', 'Metrop. '), ST['CB']), P(f'<b>{pts_r:.0f}</b>', ST['C']), P(p['n'].replace('Rio de Janeiro ', 'Capital '), ST['C']), P(f"{ov:.0f} ({om})" if ov >= 1 else '0', ST['C']), P(f'{so_r:.0f}', ST['C'])] + [P(f'{x:.0f}', ST['C']) for x in v[:3]] +
                 [P(f'<b>{t72(v):.0f}</b>', ST['C']), P(f"{tv:.0f} mm ({tend['n'].replace(' (MG)', '')})", ST['C']), P(dm, ST['C'])])
-    st.append(('BACKGROUND', (2, i), (2, i), colors.HexColor(ccor(ov * 1.5))))
-    for j in range(3): st.append(('BACKGROUND', (3 + j, i), (3 + j, i), colors.HexColor(ccor(v[j] * 2.2))))
-    st.append(('BACKGROUND', (6, i), (6, i), colors.HexColor(ccor(t72(v)))))
-    st.append(('BACKGROUND', (7, i), (7, i), colors.HexColor(ccor(tv))))
-S.append(tab(rows, [24 * mm, 29 * mm, 25 * mm, 14 * mm, 11 * mm, 11 * mm, 11 * mm, 33 * mm, W - 158 * mm], st))
-S.append(P('Regiões em ordem decrescente de chuva medida em 6 h somada à prevista em 72 h. Mapa e tabela: modelo Open-Meteo de ' + F['ts'][11:].replace(':', 'h') + ' (45 pontos, estimativa entre eles). Medida 6 h: maior chuva das últimas 6 h (CEMADEN) entre os municípios da região. Cores por dia na mesma escala do mapa ajustada ao dia. Pancadas de 30 a 60 mm em 1 h (aviso laranja) podem cair em qualquer ponto da área hachurada.', ST['S']))
+    st.append(('BACKGROUND', (3, i), (3, i), colors.HexColor(ccor(ov * 1.5))))
+    if so_r >= 70: st.append(('BACKGROUND', (4, i), (4, i), colors.HexColor('#e9d8c4')))
+    for j in range(3): st.append(('BACKGROUND', (5 + j, i), (5 + j, i), colors.HexColor(ccor(v[j] * 2.2))))
+    st.append(('BACKGROUND', (8, i), (8, i), colors.HexColor(ccor(t72(v)))))
+    st.append(('BACKGROUND', (9, i), (9, i), colors.HexColor(ccor(tv))))
+S.append(tab(rows, [20 * mm, 14 * mm, 22 * mm, 23 * mm, 12 * mm, 13 * mm, 12 * mm, 12 * mm, 10 * mm, 28 * mm, W - 166 * mm], st))
+S.append(P('Regiões em ordem decrescente de pontos, com o mesmo critério dos quartéis: (maior chuva medida em 6 h + prevista em 72 h) x (1 + solo 72 h/100, até 2) + aviso (vermelho 25, laranja 10). Solo de 70 mm ou mais em destaque. Mapa e tabela: modelo Open-Meteo de ' + F['ts'][11:].replace(':', 'h') + ' (45 pontos, estimativa entre eles). Medida 6 h: maior chuva das últimas 6 h (CEMADEN) entre os municípios da região. Cores por dia na mesma escala do mapa ajustada ao dia. Pancadas de 30 a 60 mm em 1 h (aviso laranja) podem cair em qualquer ponto da área hachurada.', ST['S']))
 S.append(PageBreak())
 
 # --- 2. rios
