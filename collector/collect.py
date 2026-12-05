@@ -112,6 +112,17 @@ def alertario(d):
     d['plu']['ar_ts'] = t.strftime('%d/%m/%Y %H:%M')
     return f'{len(rows)} estações, {hhmm(t)}'
 
+def idade_alerta_rio(d):
+    # Quando o Alerta Rio falha, as estações dele ficam com o dado antigo: recalcula a idade pela hora da leitura,
+    # para que o painel e os relatórios não tratem leitura velha como recente.
+    for r in d['plu']['st']:
+        if r[6] != 'R' or not r[15]: continue
+        try:
+            t = dt.datetime.strptime(f'{r[15]}/{NOW.year}', '%d/%m %H:%M/%Y')
+            if t > NOW + dt.timedelta(days=1): t = t.replace(year=NOW.year - 1)
+            r[16] = max(0, int((NOW - t).total_seconds() // 60))
+        except Exception: pass
+
 # ------------------------------------------------------------------ ANA
 ANA_DEADLINE = 0
 def ana_one(code):
@@ -772,6 +783,7 @@ def main():
     try: d['hosp'] = json.load(open(os.path.join(STATIC, 'hosp.json')))
     except Exception as e: log('hosp.json', repr(e))
     for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, vento, ondas, marinha, sirenes, cemadenrj, abrigos): fn(d)
+    idade_alerta_rio(d)
     try: alerts(d); STATUS['quartéis e GRD'] = 'ok'
     except Exception as e: STATUS['quartéis e GRD'] = 'falhou: ' + str(e)[:100]; log('FAIL alerts', repr(e))
     try: impact(d); STATUS['impacto'] = 'ok'
