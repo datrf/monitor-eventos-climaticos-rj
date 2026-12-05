@@ -153,7 +153,7 @@ def pendencias(V, N, B, hoje, op):
         if 'ob' in r['fl']:
             P.append(dict(o=r['o'], dt=r['t'].strftime('%d/%m %H:%M'), mun=r['mun'], tipo=r['tipo'], cat='Óbito não vinculado',
                           txt='Ocorrência fora da operação cuja cena ou ações citam óbito' + (' e marcada pela guarnição como relacionada a chuva' if r['rel'].upper().startswith('S') else '') + '. Decidir se entra na operação.', pri='alta'))
-    ordem = {'alta': 0, 'média': 1, 'baixa': 2}
+    ordem = {'alta': 0, 'média': 1, 'baixa': 2, 'decidida': 3}
     return sorted(P, key=lambda p: (ordem[p['pri']], p['cat'], p['dt']))
 
 
@@ -231,10 +231,11 @@ def planilha(V, N, P, hoje, corte, op, out):
             ws.cell(i, j, v)
     larg(ws, [15, 16, 24, 18, 20, 22, 24, 30, 9, 22, 9, 9, 9, 9, 16, 10, 60, 26, 20, 40]); ws.freeze_panes = 'B2'
     ws = wb.create_sheet('Pendências')
-    ws['A1'] = f'PENDÊNCIAS DO REFINO · {len(P)} itens para decisão da equipe (o agente não altera o Sisgeo)'; ws['A1'].font = Font(bold=True, size=13)
+    ab = sum(1 for p in P if p['pri'] != 'decidida')
+    ws['A1'] = f'PENDÊNCIAS DO REFINO · {ab} abertas e {len(P) - ab} já decididas (o agente não altera o Sisgeo)'; ws['A1'].font = Font(bold=True, size=13)
     cab(ws, 3, ['Prioridade', 'Categoria', 'Nº ocorrência', 'Data e hora', 'Município', 'Tipo', 'O que conferir', 'Decisão da equipe'])
     for i, p in enumerate(P, 4):
-        for j, v in enumerate([p['pri'], p['cat'], p['o'], p['dt'], p['mun'], p['tipo'], p['txt'], ''], 1):
+        for j, v in enumerate([p['pri'], p['cat'], p['o'], p['dt'], p['mun'], p['tipo'], p['txt'], p.get('dec', '')], 1):
             c = ws.cell(i, j, v); c.alignment = Alignment(wrap_text=True, vertical='top')
             if p['pri'] == 'alta' and j == 1: c.font = Font(bold=True, color='C92A2A')
     larg(ws, [10, 22, 15, 12, 20, 24, 70, 30]); ws.freeze_panes = 'A4'
@@ -245,7 +246,7 @@ def planilha(V, N, P, hoje, corte, op, out):
     for i, r in enumerate(sorted(N, key=lambda r: (ordem[r['pri']], r['t'])), 4):
         pos = f'{r["la"]},{r["lo"]}' if r['la'] else ''
         for j, v in enumerate([r['pri'], r['motivo'], r['o'], r['t'].strftime('%d/%m/%Y %H:%M'), f'{r["tipo"]} / {r["sub"]}', r['un'], r['mun'], r['vit_sis'], r['rel'],
-                               f'https://www.google.com/maps?q={pos}' if pos else '', ''], 1):
+                               f'https://www.google.com/maps?q={pos}' if pos else '', r.get('dec', '')], 1):
             c = ws.cell(i, j, v); c.alignment = Alignment(wrap_text=True, vertical='top')
     larg(ws, [10, 40, 15, 16, 34, 22, 20, 9, 12, 36, 18]); ws.freeze_panes = 'A4'
     ws = wb.create_sheet('Leia-me')
@@ -272,6 +273,7 @@ def main():
     a.add_argument('--mun', required=True); a.add_argument('--ano', type=int, required=True)
     a.add_argument('--hoje', required=True); a.add_argument('--corte', required=True); a.add_argument('--op', required=True)
     a.add_argument('--out', required=True); a.add_argument('--resumo', required=True)
+    a.add_argument('--decisoes', help='JSON {"C2026...": "decisão tomada"}: a pendência sai da fila e a decisão aparece na planilha')
     x = a.parse_args()
     M, nome, sg = municipios(x.mun); B = base_gabinete(x.base)
     V = prep(ler(x.vinc, ['o', 'dt', 'T', 'sub', 'un', 'mun', 'la', 'lo', 'vit', 'desp', 'fim', 'rel', 'flags', 'cena']), x.ano, M, nome, sg, B)
@@ -279,15 +281,21 @@ def main():
     for r in N: r['pri'], r['motivo'] = prioridade_nv(r, V)
     hoje = dt.datetime.strptime(x.hoje, '%d/%m/%Y').date()
     P = pendencias(V, N, B, hoje, x.op)
+    DEC = json.load(open(x.decisoes, encoding='utf-8')) if x.decisoes else {}
+    for p in P:
+        if p['o'] in DEC: p['dec'] = DEC[p['o']]; p['pri'] = 'decidida'
+    for r in N: r['dec'] = DEC.get(r['o'], '')
+    P = [p for p in P if p['pri'] != 'decidida'] + [p for p in P if p['pri'] == 'decidida']
     planilha(V, N, P, hoje, x.corte, x.op, x.out)
     S = dict(op=x.op, corte=x.corte, ocorrencias=len(V), vitimas=sum(r['vit'] for r in V),
              obitos_citados=sum(1 for r in V if 'ob' in r['fl']),
              por_tipo=Counter(r['tipo'] for r in V).most_common(), vitimas_por_tipo={k: sum(r['vit'] for r in V if r['tipo'] == k) for k in {r['tipo'] for r in V}},
              por_mun=Counter(r['mun'] for r in V).most_common(), vitimas_por_mun={k: sum(r['vit'] for r in V if r['mun'] == k) for k in {r['mun'] for r in V}},
              hoje=dict(data=x.hoje, ocorrencias=sum(1 for r in V if r['t'].date() == hoje), vitimas=sum(r['vit'] for r in V if r['t'].date() == hoje)),
-             pendencias=Counter(p['cat'] for p in P).most_common(), pend_alta=sum(1 for p in P if p['pri'] == 'alta'),
+             pendencias=Counter(p['cat'] for p in P if p['pri'] != 'decidida').most_common(), pend_alta=sum(1 for p in P if p['pri'] == 'alta'),
+             decididas=sum(1 for p in P if p['pri'] == 'decidida'),
              nao_vinculadas=len(N), nv_prioridade=Counter(r['pri'] for r in N).most_common(),
-             ids=[r['o'] for r in V])
+             ids=[r['o'] for r in V], vit={r['o']: r['vit'] for r in V if r['vit']}, obito={r['o']: 1 for r in V if 'ob' in r['fl']})
     json.dump(S, open(x.resumo, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     print(json.dumps({k: v for k, v in S.items() if k != 'ids'}, ensure_ascii=False)[:1500])
 
