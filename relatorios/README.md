@@ -32,3 +32,18 @@ Seção dos relatórios com as ocorrências do Sisgeo dos tipos Inundação/Alag
 Conta só ocorrência com viatura despachada. O CSV de entrada fica fora do repositório (USO INTERNO).
 Variáveis: `MEC_RUAS` (caminho do CSV), `MEC_RUAS_PER` (período por extenso), `MEC_RUAS_CONS` (data e hora da consulta).
 Formato de cada linha: `ocorrencia;tipo(I|F);subtipo;criacao(dd/mm HH:MM);despacho;chegada;unidade;endereco;lat;lon;situacao`.
+
+## Refino da operação especial (refino.py e operacao.py)
+
+O número oficial dos relatórios é o de ocorrências vinculadas à operação especial do Sisgeo
+(ex.: CHUVAS DEZEMBRO 2026), contado desde o início da operação.
+
+- `refino.py`: lê a lista da operação e os detalhes da Consulta de Ocorrências (exportados pelo navegador,
+  arquivos fora do repositório), usa a última planilha tratada pelo Gabinete como base (valores validados pela
+  equipe prevalecem) e gera a planilha no formato da equipe, mais as abas Pendências (duplicada provável, tipo a
+  revisar, localização fora do município, óbito, vítimas, desalojados, ocorrência que saiu da operação) e
+  Não vinculadas (indício de chuva fora da operação, com prioridade). Gera também um resumo .json para os relatórios.
+- `operacao.py`: converte a lista de vinculadas para o formato do cruzamento chuva x ocorrência e filtra os
+  relatórios pelos ids da operação (variável `MEC_OP_RESUMO`).
+
+O agente não altera nada no Sisgeo: só aponta. Nenhum dado do Sisgeo, nome, telefone ou documento entra neste repositório.

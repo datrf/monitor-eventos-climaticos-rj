@@ -1,7 +1,7 @@
 import json
 def vinc(x):
     tp=x['tp']; sub=x['sub']
-    old=(x['t'][:5]=='01/12') or int(x['t'][6:8])<5
+    old=x['coarse'] if 'coarse' in x else ((x['t'][:5]=='01/12') or int(x['t'][6:8])<5)
     if x['r24'] is None: return 'Inconclusivo'
     if tp=='DESLIZAM':
         if 'DESABAMENTO DE E' in sub: return 'Possível (estrutural)'
