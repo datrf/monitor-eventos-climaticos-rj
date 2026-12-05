@@ -15,6 +15,7 @@ Programas que montam os relatórios Gestor, Sintético e Analítico a partir dos
 | `common.py` | Fontes, cores, estilos e cabeçalho "USO INTERNO" dos PDFs. |
 | `figs3.py` | Mapas do estado e da Região Metropolitana com chuva e ocorrências. |
 | `reg.py` | Municípios por região de governo. |
+| `rdeo.py` | Relatório de Decisão Estratégica Operacional (2 páginas, cores): chuva prevista em 72 h com mapa e tendência até o 5º dia, rios com nível e tendência, quartéis em vermelho, laranja e amarelo (monitor + previsão + rio + aviso INMET) e decisões. Só dados públicos. Uso: `MEC_DATA=data.json [MEC_PREV=anterior.json] python3 rdeo.py 001/2026 "05/12/2026 às 17h45" saida.pdf` |
 | `chuvaprev.py` | Seção "A chuva que vem": previsão por área (5 dias) cruzada com o solo encharcado (72 h) e os avisos do INMET, com nível de risco em 36 h, tabela e gráfico. Só dados públicos. |
 
 ## Entradas (ficam fora do repositório)
