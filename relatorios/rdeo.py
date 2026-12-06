@@ -133,7 +133,7 @@ cnt = {k: sum(1 for q in Q if q['lv'] == k) for k in range(4)}
 
 # ---------- figura 1: mapa ----------
 def mapa(path):
-    fig, ax = plt.subplots(figsize=(8.2, 5.0))
+    fig, ax = plt.subplots(figsize=(8.2, 4.6))
     for f in D['mun']['features']:
         g = f['geometry']; polys = g['coordinates'] if g['type'] == 'MultiPolygon' else [g['coordinates']]
         xs, ys = [], []
@@ -221,7 +221,7 @@ S.append(Spacer(1, 3)); S.append(painel.caixa(ST['J'], W))
 
 # --- 1. onde vai chover
 S.append(P('1. Onde vai chover e quanto (próximas 72 h)', ST['H']))
-mapa('/tmp/rdeo_mapa.png'); S.append(Image('/tmp/rdeo_mapa.png', width=W, height=W * 5.0 / 8.2))
+mapa('/tmp/rdeo_mapa.png'); S.append(Image('/tmp/rdeo_mapa.png', width=W, height=W * 4.6 / 8.2))
 # município -> região (pela região do ponto de previsão mais próximo)
 MUNREG = {}
 for f_ in D['mun']['features']:
