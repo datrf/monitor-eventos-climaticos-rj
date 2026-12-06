@@ -208,7 +208,7 @@ top = max((p for p in PTS if '(MG)' not in p['n']), key=lambda p: t72(p['v']))
 crit = sorted(RIOS, key=lambda s: (-rstat(s), -(s['now'] / s['cotas'][1])))[0]
 nlar = len(D.get('inmet_lar_dias') or []) and [len(a['ms']) for a in D['inmet_lar_dias']]
 k = [kpi(f"{t72(top['v']):.0f} mm", f"maior chuva prevista em 72 h no RJ: {top['n']}", COR['LARANJA'] if t72(top['v']) >= 40 else COR['AMARELO']),
-     kpi(f"{fm(crit['now']/100)} m", f"{crit['river']} em {crit['name']}: {NOMEC[rstat(crit)]} ({'subindo' if crit['d6'] > 0 else 'descendo' if crit['d6'] < 0 else 'estável'} {abs(crit['d6']):.0f} cm em 6 h) + ('' if crit['t'][:5] == D['gerado_txt'][:5] else f"; última leitura {crit['t'].replace(':', 'h')}, estação sem dado novo"), COR[['VERDE','AMARELO','LARANJA','VERMELHO'][rstat(crit)]]),
+     kpi(f"{fm(crit['now']/100)} m", f"{crit['river']} em {crit['name']}: {NOMEC[rstat(crit)]} ({'subindo' if crit['d6'] > 0 else 'descendo' if crit['d6'] < 0 else 'estável'} {abs(crit['d6']):.0f} cm em 6 h)" + ('' if crit['t'][:5] == D['gerado_txt'][:5] else f"; última leitura {crit['t'].replace(':', 'h')}, estação sem dado novo"), COR[['VERDE','AMARELO','LARANJA','VERMELHO'][rstat(crit)]]),
      (kpi(' e '.join(str(n) for n in nlar), 'municípios com aviso laranja do INMET (hoje e amanhã)', COR['LARANJA']) if nlar else kpi('AMARELO', 'sem aviso laranja do INMET; só amarelo', COR['AMARELO'])),
      kpi(f"{cnt[3]} · {cnt[2]} · {cnt[1]}", 'quartéis em vermelho · laranja · amarelo', COR['VERMELHO'] if cnt[3] else COR['LARANJA'])]
 t = Table([[x[0] for x in k], [x[1] for x in k]], colWidths=[W / 4] * 4)
