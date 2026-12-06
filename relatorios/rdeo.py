@@ -302,6 +302,8 @@ AM = {}
 for q in Q:
     if q['lv'] == 1: AM.setdefault(q['u']['cba'], []).append(q['u']['d'])
 txt = ' · '.join(f"<b>{c}</b> {len(v)}" for c, v in sorted(AM.items(), key=lambda kv: -len(kv[1]))) + '. Lista completa no painel (camada Quartéis).'
+CHM = [q for q in Q if q['lv'] == 1 and q['o6'] >= 20]
+if CHM: txt = '<b>Com chuva forte medida nas últimas 6 h:</b> ' + '; '.join(f"{q['u']['d']} ({q['u']['cba']}, {q['o6']:.0f} mm)" for q in sorted(CHM, key=lambda q: -q['o6'])) + '. ' + txt
 S.append(Spacer(1, 2))
 t = Table([[P('<b>AMARELO</b>', ST['T']), P(f'{cnt[1]} quartéis em atenção. ' + txt, ST['S'])]], colWidths=[19 * mm, W - 19 * mm])
 t.setStyle(TableStyle([('BACKGROUND', (0, 0), (0, 0), colors.HexColor(COR['AMARELO'])), ('BACKGROUND', (1, 0), (1, 0), colors.HexColor('#fff9db')), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')]))
