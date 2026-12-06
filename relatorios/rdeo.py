@@ -282,11 +282,11 @@ for i, s in enumerate(SEL, 1):
     c = s['cotas']; x = rstat(s); d6 = s['d6'] or 0
     seta = '▲' if d6 > 2 else '▼' if d6 < -2 else '►'
     rows.append([P(f"<b>{s['river'].replace('Rio ', '')}</b> · {s['name']}", ST['C']), P(f"<b>{fm(s['now']/100)} m</b>", ST['C']), P(' · '.join(fm(v/100) for v in c), ST['C']),
-                 P(f'<b>{NOMEC[x].upper()}</b>', ST['C']), P(f'{seta} {d6:+.0f}', ST['C']), P(f"{(s['d24'] or 0):+.0f}", ST['C']), P(s['t'][6:], ST['C']), P(espera(s), ST['C'])])
+                 P(f'<b>{NOMEC[x].upper()}</b>', ST['C']), P(f'{seta} {d6:+.0f}', ST['C']), P(f"{(s['d24'] or 0):+.0f}", ST['C']), P(s['t'][6:] if s['t'][:5] == D['gerado_txt'][:5] else f"<b>{s['t']}</b>", ST['C']), P(espera(s), ST['C'])])
     cc = ['#d3f9d8', '#fff3bf', '#ffd8a8', '#ffc9c9'][x]
     st += [('BACKGROUND', (3, i), (3, i), colors.HexColor(cc)), ('TEXTCOLOR', (4, i), (4, i), colors.HexColor('#c92a2a' if d6 > 2 else '#2b8a3e' if d6 < -2 else '#495057'))]
 S.append(tab(rows, [40 * mm, 17 * mm, 27 * mm, 20 * mm, 13 * mm, 12 * mm, 11 * mm, W - 140 * mm], st))
-S.append(P('Fontes: SGB e ANA. 6 h e 24 h: variação em cm. Leitura: hora do dado. Só estações com cotas oficiais, acima da atenção ou com variação de 20 cm ou mais em 6 h; as demais estão normais e estáveis (ver o painel).', ST['S']))
+S.append(P('Fontes: SGB e ANA. 6 h e 24 h: variação em cm. Leitura: hora do dado (com data em negrito quando é de outro dia: estação sem leitura nova). Só estações com cotas oficiais, acima da atenção ou com variação de 20 cm ou mais em 6 h; as demais estão normais e estáveis (ver o painel).', ST['S']))
 
 # --- 3. quartéis
 S.append(P('3. Quartéis que precisam estar em alerta', ST['H']))
