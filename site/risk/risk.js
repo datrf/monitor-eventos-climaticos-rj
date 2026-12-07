@@ -155,14 +155,15 @@ function riskInit(){
   map.createPane('sir').style.zIndex = 458;
   const sg = L.layerGroup(), SIRC = {tocando:'#c92a2a', standby:'#2b8a3e', atrasada:'#8a949e'};
   const CHT = ['sem chuva','chuva fraca','chuva moderada','chuva forte','chuva muito forte'];
-  ((D.sirenes || {}).s || []).forEach(([la, lo, nm, ba, mu, est, ch, c15, c1, dt, pes, fc]) => {
+  ((D.sirenes || {}).s || []).forEach(([la, lo, nm, ba, mu, est, ch, c15, c1, dt, pes, fc, fo]) => {
     const c = SIRC[est] || '#8a949e';
     const ic = L.divIcon({className:'sirmk' + (est === 'tocando' ? ' on' : ''), iconSize:[18,18], iconAnchor:[9,9],
       html:`<svg viewBox="0 0 18 18" width="18" height="18"><circle cx="9" cy="9" r="8" fill="${c}" stroke="#fff" stroke-width="1.6"/><path d="M5.5 11.5h7l-1-4.2a2.5 2.5 0 0 0-5 0z" fill="#fff"/><rect x="5" y="11.8" width="8" height="1.6" rx=".5" fill="#fff"/></svg>`});
     L.marker([la, lo], {icon:ic, pane:'sir'}).bindTooltip(
       `<b>Sirene ${nm}</b><br>${ba ? ba + ' · ' : ''}${mu}<br>Situação: <b style="color:${c}">${est === 'tocando' ? 'TOCANDO' : est === 'atrasada' ? 'sem comunicação recente' : 'em espera'}</b>` +
-      `<span class="sub">Chuva: ${fmm(c15)} mm em 15 min, ${fmm(c1)} mm em 1 h${ch != null ? ' (' + CHT[ch] + ')' : ''} · ${dt}</span>` +
-      `<span class="sub">${fmt.format(pes)} pessoas num raio de 500 m (Censo 2022)${fc && fc.length ? '; ' + fc.join(', ') : ''}</span>`, {className:'tt', direction:'top', offset:[0,-8]}).addTo(sg);
+      `<span class="sub">Chuva: ${c15 != null ? fmm(c15) + ' mm em 15 min, ' : ''}${fmm(c1)} mm em 1 h${ch != null ? ' (' + CHT[ch] + ')' : ''} · ${dt}</span>` +
+      (pes != null ? `<span class="sub">${fmt.format(pes)} pessoas num raio de 500 m (Censo 2022)${fc && fc.length ? '; ' + fc.join(', ') : ''}</span>` : '') +
+      `<span class="sub">Fonte: ${fo || 'sistema estadual de sirenes (CEMADEN-RJ)'}</span>`, {className:'tt', direction:'top', offset:[0,-8]}).addTo(sg);
   });
   regLayer('sir', sg);
   // hospitais e pronto atendimento (CNES)
@@ -198,7 +199,7 @@ function renderImpact(){
   const hid = (I.hid || []).map(h => `<tr><td>${h.mun}</td><td><span class="rkb" style="background:${RISK[h.niv].c}"></span>${RISK[h.niv].t}</td><td class="r num"><b>${nf(h.rinP)}</b></td><td class="r num">${nf(h.i70)}</td><td class="r num">${nf(h.c9)}</td></tr>`).join('');
   const SS = (D.sirenes || {}).s || [], nT = SS.filter(x => x[5] === 'tocando'), nA = SS.filter(x => x[5] === 'atrasada').length;
   const sirB = SS.length ? `<div class="izone" style="border-left-color:${nT.length ? '#c92a2a' : '#2b8a3e'}"><div class="izh"><b>Sirenes de alerta</b><span class="note">${D.sirenes.ts}</span></div>
-    <div class="izs">${nT.length ? `<b style="color:#c92a2a">${nT.length} tocando</b>: ${nT.map(x => x[2] + ' (' + x[4] + ')').join('; ')}. ` : '<b>Nenhuma tocando.</b> '}${SS.length - nT.length - nA} em espera e ${nA} sem comunicação recente, em ${new Set(SS.map(x => x[4])).size} municípios.</div></div>` : '';
+    <div class="izs">${nT.length ? `<b style="color:#c92a2a">${nT.length} tocando</b>: ${nT.map(x => x[2] + ' (' + x[4] + ')').join('; ')}. ` : '<b>Nenhuma tocando.</b> '}${SS.length - nT.length - nA} em espera e ${nA} sem comunicação recente, em ${new Set(SS.map(x => x[4])).size} municípios.${D.nit_estagio ? ` Niterói em estágio <b>${D.nit_estagio.est}</b> (${D.nit_estagio.ts.slice(11)}).` : ''}</div></div>` : '';
   el.innerHTML = `<div class="secth">Impacto possível · ${I.ts || ''}</div>${sirB}
     <div class="ikr">${k(nf(T.expP), 'pessoas em setores de risco muito alto na área de chuva forte', '#c92a2a')}${k(nf(T.ridP), 'deslizamento')}${k(nf(T.rinP), 'inundação')}${k(nf(T.nfcu), 'comunidades')}</div>
     <div class="note" style="padding:0 16px 10px">Área: raio de ${I.raio || 5} km em torno de cada pluviômetro com chuva forte (10 mm em 1 h, 30 mm em 3 h ou 25 mm em 6 h). Conta só os setores censitários classificados como <b>muito alto</b> nos índices do CEPEDEC/SEDEC-RJ, com a população do Censo 2022. É uma estimativa de quem mora em área mais crítica, não de pessoas atingidas.</div>

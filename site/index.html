@@ -581,7 +581,7 @@ const LDEF = [
   ['Mar', [['waves','Ondas previstas no litoral (Open-Meteo Marine)',false]]],
   ['Calor e fogo', [['heat','Sensação térmica prevista (índice de calor)',false],['fire','Focos de incêndio · INPE, últimas 48 h',true],['cq','Quartéis em alerta de calor e fogo',true]]],
   ['Risco e impacto', [['imp','Área de impacto (5 km dos pluviômetros com chuva forte)',true],['fcu','Favelas e comunidades urbanas (IBGE)',false,10]]],
-  ['Monitoramento', [['st','Estações de nível · rede básica ANA/SGB',true],['stse','Réguas a jusante de usinas (setor elétrico)',true],['stn','Nomes das estações',true,8.75],['plu','Chuva medida · pluviômetros CEMADEN',true],['sir','Sirenes de alerta (CEMADEN-RJ)',true],['rain','Chuva prevista (Open-Meteo)',false],['wg','Windguru (capital)',false]]],
+  ['Monitoramento', [['st','Estações de nível · rede básica ANA/SGB',true],['stse','Réguas a jusante de usinas (setor elétrico)',true],['stn','Nomes das estações',true,8.75],['plu','Chuva medida · pluviômetros CEMADEN, Alerta Rio e Niterói',true],['sir','Sirenes de alerta (CEMADEN-RJ e Niterói)',true],['rain','Chuva prevista (Open-Meteo)',false],['wg','Windguru (capital)',false]]],
 ];
 const LSTORE = 'hidro_layers_v1';
 let lsaved = {}; try { lsaved = JSON.parse(localStorage.getItem(LSTORE) || '{}'); } catch(e) {}
@@ -1140,7 +1140,7 @@ const pluAlert = s => (s[7] ?? 0) >= 30 || (s[11] ?? 0) >= 50;
 const fmm = v => v == null ? '—' : v.toLocaleString('pt-BR',{maximumFractionDigits:1});
 function pluTip(s){
   const L8 = ['1 h','3 h','6 h','12 h','24 h','48 h','72 h','96 h'];
-  return `<b>${s[1]}</b> · ${s[2]}<br>${s[6] === 'R' ? 'Alerta Rio (Prefeitura do Rio) · ' : s[6] === 'G' ? 'Estação geotécnica (com pluviômetro) · ' : s[6] === 'H' ? 'Estação hidrológica (com pluviômetro) · ' : 'CEMADEN · '}última leitura ${s[15]}${s[16] > 120 ? ' <b style="color:#c92a2a">(sem transmissão recente)</b>' : ''}
+  return `<b>${s[1]}</b> · ${s[2]}<br>${s[6] === 'R' ? 'Alerta Rio (Prefeitura do Rio) · ' : s[6] === 'G' ? 'Estação geotécnica (com pluviômetro) · ' : s[6] === 'H' ? 'Estação hidrológica (com pluviômetro) · ' : s[6] === 'N' ? 'Defesa Civil de Niterói (chuva de 6 h = acumulado de 4 h) · ' : 'CEMADEN · '}última leitura ${s[15]}${s[16] > 120 ? ' <b style="color:#c92a2a">(sem transmissão recente)</b>' : ''}
     <table class="ptt">${[0,1,2,3].map(k => `<tr><td>${L8[k]}</td><td class="r"><b>${fmm(s[7+k])}</b></td><td class="g">${L8[k+4]}</td><td class="r"><b>${fmm(s[11+k])}</b></td></tr>`).join('')}</table><span class="sub">valores em mm</span>${pluAlert(s) ? '<b style="color:#c92a2a">Acima do limiar de chuva forte (30 mm/h ou 50 mm/24 h)</b>' : ''}`;
 }
 function drawPlu(){

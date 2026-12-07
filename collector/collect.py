@@ -116,12 +116,18 @@ def idade_alerta_rio(d):
     # Quando o Alerta Rio falha, as estações dele ficam com o dado antigo: recalcula a idade pela hora da leitura,
     # para que o painel e os relatórios não tratem leitura velha como recente.
     for r in d['plu']['st']:
-        if r[6] != 'R' or not r[15]: continue
+        if r[6] not in ('R', 'N') or not r[15]: continue
         try:
             t = dt.datetime.strptime(f'{r[15]}/{NOW.year}', '%d/%m %H:%M/%Y')
             if t > NOW + dt.timedelta(days=1): t = t.replace(year=NOW.year - 1)
             r[16] = max(0, int((NOW - t).total_seconds() // 60))
         except Exception: pass
+    try:
+        t = dt.datetime.strptime(d['sirenes'].get('nit_ts', ''), '%d/%m/%Y %H:%M')
+        if (NOW - t).total_seconds() > 3600:
+            for x in d['sirenes']['s']:
+                if x[4] == 'Niterói' and x[5] == 'standby': x[5] = 'atrasada'
+    except Exception: pass
 
 # ------------------------------------------------------------------ ANA
 ANA_DEADLINE = 0
@@ -552,6 +558,57 @@ def sirenes(d):
     d['sirenes']['ts'] = NOW.strftime('%d/%m/%Y %H:%M')
     return f"{n} sirenes, {sum(1 for x in d['sirenes']['s'] if x[5] == 'tocando')} tocando"
 
+# ------------------------------------------------------------------ Defesa Civil de Niterói (SVIDA, dado aberto no ArcGIS da prefeitura)
+NIT = 'https://services8.arcgis.com/TpaOLI1HCh5AcRQB/ArcGIS/rest/services/Grouplayer_SVIDA_SMDCG_view/FeatureServer/'
+def nit_q(layer, fields):
+    r = get(NIT + f'{layer}/query', params=dict(where='1=1', outFields=fields, returnGeometry='true', outSR='4326', f='json'), timeout=40).json()
+    if 'error' in r: raise RuntimeError(str(r['error'])[:100])
+    return r.get('features') or []
+
+@source('Defesa Civil de Niterói')
+def niteroi(d):
+    # Pluviômetros (camada 15): chuva em 1 h, 4 h, 24 h e 96 h. Entram na tabela de chuva com o tipo 'N'.
+    rows, newest = [], None
+    for i, f in enumerate(nit_q(15, 'tx_estacao,dt_data,fl_pp1h,fl_pp4h,fl_pp24h,fl_pp96h')):
+        a, g = f['attributes'], f.get('geometry') or {}
+        nm = (a.get('tx_estacao') or '').strip()
+        if not nm or 'TESTE' in nrm(nm) or g.get('y') is None: continue
+        try: t = dt.datetime.strptime(a['dt_data'], '%d/%m/%Y %H:%M')
+        except Exception: continue
+        age = max(0, int((NOW - t).total_seconds() // 60))
+        if age > 7 * 1440: continue  # estação desativada
+        n = lambda k: (round(a[k], 1) if a.get(k) is not None else None)
+        # O SVIDA não tem 3 h, 6 h nem 72 h. Na coluna de 6 h vai a chuva de 4 h (piso do valor de 6 h).
+        rows.append([f'NIT{i+1}', nm, 'Niterói', 'RJ', round(g['y'], 5), round(g['x'], 5), 'N',
+                     n('fl_pp1h'), None, n('fl_pp4h'), None, n('fl_pp24h'), None, None, n('fl_pp96h'), t.strftime('%d/%m %H:%M'), age])
+        if age <= 60: newest = max(newest or t, t)
+    if len(rows) < 10: raise RuntimeError(f'só {len(rows)} pluviômetros')
+    d['plu']['st'] = [r for r in d['plu']['st'] if r[6] != 'N'] + rows
+    # Sirenes (camada 12): status Mobilizada / Desmobilizada. Sem leitura recente dos pluviômetros, ficam "sem comunicação".
+    p1 = {nrm(r[1]): r for r in rows}
+    fresh = newest is not None
+    sir = []
+    for f in nit_q(12, 'tx_sirene,tx_status'):
+        a, g = f['attributes'], f.get('geometry') or {}
+        nm = (a.get('tx_sirene') or '').strip()
+        if not nm or g.get('y') is None: continue
+        st = nrm(a.get('tx_status'))
+        est = 'tocando' if st.startswith('MOBILIZ') else ('standby' if fresh else 'atrasada')
+        la, lo = round(g['y'], 5), round(g['x'], 5)
+        pl = p1.get(nrm(re.sub(r'\s+(I+|\d)$', '', nm))) or min(rows, key=lambda r: (r[4] - la) ** 2 + (r[5] - lo) ** 2)
+        h = pl[7] or 0
+        ch = 0 if h < 0.2 else 1 if h <= 5 else 2 if h <= 25 else 3 if h <= 50 else 4
+        sir.append([la, lo, nm, '', 'Niterói', est, ch, None, pl[7], pl[15], None, [], 'Defesa Civil de Niterói'])
+    if len(sir) < 20: raise RuntimeError(f'só {len(sir)} sirenes')
+    S_ = d['sirenes']; S_['s'] = [x for x in S_['s'] if x[4] != 'Niterói'] + sir
+    S_['nit_ts'] = NOW.strftime('%d/%m/%Y %H:%M')
+    try:
+        e = nit_q(9, 'tx_estagio,dt_data')
+        if e: d['nit_estagio'] = dict(est=e[0]['attributes'].get('tx_estagio'), ts=NOW.strftime('%d/%m/%Y %H:%M'))
+    except Exception as ex: log('estágio Niterói', repr(ex))
+    toc = sum(1 for x in sir if x[5] == 'tocando')
+    return f"{len(rows)} pluviômetros, {len(sir)} sirenes, {toc} mobilizada(s), {hhmm(newest) if newest else 'sem leitura recente'}"
+
 # ------------------------------------------------------------------ CEMADEN-RJ (experimental)
 @source('risco CEMADEN-RJ')
 def cemadenrj(d):
@@ -778,13 +835,13 @@ def texts(d):
                    ['4. Previsão', f"<p>{d['inmet_txt']}</p>"],
                    ['5. Observação', '<p>Texto gerado automaticamente a partir dos dados. A análise do comando e os relatórios em PDF continuam sob demanda.</p>'], keep]
     d['boletim_wpp'] = (f"*BOLETIM AUTOMÁTICO · {NOW:%d/%m/%Y} {G}*\n\n*RIOS* {rio_txt()}\n\n*CHUVA* {chuva_txt()}\n\n*{in_txt}*\n\n*QUARTÉIS* {al_txt}\n\n*SIRENES* {sir_txt}\n\n"
-                        "_Fontes: CEMADEN, Alerta Rio, ANA, CEMADEN-RJ, INMET, Open-Meteo, sistema de sirenes._")
+                        "_Fontes: CEMADEN, Alerta Rio, ANA, CEMADEN-RJ, Defesa Civil de Niterói, INMET, Open-Meteo, sistema de sirenes._")
 
 def main():
     d = load_base()
     try: d['hosp'] = json.load(open(os.path.join(STATIC, 'hosp.json')))
     except Exception as e: log('hosp.json', repr(e))
-    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, vento, ondas, marinha, sirenes, cemadenrj, abrigos): fn(d)
+    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, vento, ondas, marinha, sirenes, niteroi, cemadenrj, abrigos): fn(d)
     idade_alerta_rio(d)
     try: alerts(d); STATUS['quartéis e GRD'] = 'ok'
     except Exception as e: STATUS['quartéis e GRD'] = 'falhou: ' + str(e)[:100]; log('FAIL alerts', repr(e))

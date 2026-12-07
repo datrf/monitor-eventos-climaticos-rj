@@ -61,6 +61,11 @@ if not D.get('inmet_lar_dias'):
     for m in D.get('inmet_laranja') or []: LAR.setdefault(m, set()).add('hoje')
 VERM = set(D.get('inmet_vermelho') or [])
 
+# ---------- sirenes tocando (sistema estadual e Defesa Civil de Niterói) ----------
+SIRT = {}  # município -> nomes das sirenes acionadas
+for x in (D.get('sirenes') or {}).get('s') or []:
+    if x[5] == 'tocando': SIRT.setdefault(x[4], []).append(x[2])
+
 # ---------- solo (72 h medida, CEMADEN, leituras até 2 h) ----------
 SOLO = {}
 OBS6 = {}  # chuva medida nas últimas 6 h
@@ -109,6 +114,8 @@ def quartel(u):
     elif rio[0] == 1: up(1, f'rio na atenção ({rio[1]})')
     jus = [RIOJUS[m] for m in mus if m in RIOJUS and m not in RIOMUN]
     if jus and rio[0] < 1: up(1, f'cheia a montante ({jus[0]})')
+    sir = sorted({n for m in mus for n in SIRT.get(m, [])})
+    if sir: up(3, f"sirene acionada ({', '.join(sir[:3])}{' e outras' if len(sir) > 3 else ''})")
     if verm: up(3, 'aviso vermelho')
     if av and c24 >= 50: up(3, f'{c24:.0f} mm em 24 h com aviso laranja')
     elif av and c72 >= 60 and solo >= 70: up(3, f'{txt72} sobre solo encharcado ({solo:.0f} mm)')
@@ -122,10 +129,10 @@ def quartel(u):
     # Índice de risco (pontos), para ordenar do maior para o menor:
     # chuva efetiva (medida em 6 h + prevista em 24 h) x fator de solo (1 + solo 72 h/100, até 2)
     # + bônus: rio (inundação 40, alerta subindo 35, alerta 25, atenção 10), monitor (nível 2: 30, nível 1: 15),
-    #   aviso (vermelho 25, laranja 10), vento 10.
+    #   aviso (vermelho 25, laranja 10), vento 10, sirene acionada 40.
     pts = (o6 + c24) * min(2.0, 1 + solo / 100)
     pts += {3: 40, 2: 35 if rio[2] else 25, 1: 10}.get(rio[0], 0)
-    pts += {2: 30, 1: 15}.get(u.get('nv') or 0, 0) + (25 if verm else 10 if av else 0) + (10 if u.get('vn') else 0)
+    pts += {2: 30, 1: 15}.get(u.get('nv') or 0, 0) + (25 if verm else 10 if av else 0) + (10 if u.get('vn') else 0) + (40 if sir else 0)
     return dict(u=u, lv=lv, mot=mot, c24=c24, c72=c72p, o6=o6, solo=solo, av=av, pts=pts)
 Q = [quartel(u) for u in D['obm']['u'] if not u.get('esp')]
 NIV = {3: 'VERMELHO', 2: 'LARANJA', 1: 'AMARELO', 0: 'VERDE'}
@@ -308,7 +315,7 @@ S.append(Spacer(1, 2))
 t = Table([[P('<b>AMARELO</b>', ST['T']), P(f'{cnt[1]} quartéis em atenção. ' + txt, ST['S'])]], colWidths=[19 * mm, W - 19 * mm])
 t.setStyle(TableStyle([('BACKGROUND', (0, 0), (0, 0), colors.HexColor(COR['AMARELO'])), ('BACKGROUND', (1, 0), (1, 0), colors.HexColor('#fff9db')), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')]))
 S.append(t)
-S.append(P('<b>Cor:</b> <font color="#c92a2a"><b>VERMELHO</b></font> com nível 2 do monitor, rio em inundação ou acima do alerta subindo, aviso vermelho, 50 mm em 24 h com aviso laranja, ou 30 mm medidos em 6 h (ou 60 mm em 72 h com aviso) sobre solo encharcado. '
+S.append(P('<b>Cor:</b> <font color="#c92a2a"><b>VERMELHO</b></font> com sirene acionada no município, nível 2 do monitor, rio em inundação ou acima do alerta subindo, aviso vermelho, 50 mm em 24 h com aviso laranja, ou 30 mm medidos em 6 h (ou 60 mm em 72 h com aviso) sobre solo encharcado. '
            '<font color="#e8590c"><b>LARANJA</b></font> com nível 1 do monitor, rio acima do alerta, vento forte, 40 mm em 72 h com aviso laranja, ou 30 mm sobre solo com 70 mm. <font color="#c99700"><b>AMARELO</b></font> com rio na atenção, cheia a montante, 20 mm em 72 h com aviso ou 30 mm em 72 h. '
            '<b>Ordem:</b> dentro de cada cor, do maior para o menor risco. Especializadas (CBA VIII e X) só por ordem do Secretário.', ST['S']))
 open('/tmp/rdeo_q.json', 'w').write(json.dumps([[q['u']['d'], q['u']['cba'], NIV[q['lv']], round(q['c24']), round(q['c72']), q['solo'], q['mot']] for q in QQ], ensure_ascii=False))
