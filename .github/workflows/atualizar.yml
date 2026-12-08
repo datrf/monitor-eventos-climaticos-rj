@@ -74,8 +74,18 @@ jobs:
           [ $espera -lt 30 ] && espera=30
           echo "Rodada iniciada em $inicio; aguardando $espera s."
           sleep $espera
+          # Rodada presa na fila há mais de 30 min trava a cadeia: cancela e não conta.
+          limite=$(date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
+          presas=$(gh api "repos/$REPO/actions/workflows/atualizar.yml/runs?per_page=30" \
+            -q ".workflow_runs[] | select(.id != $RUN) | select(.status != \"completed\") | select(.created_at < \"$limite\") | .id")
+          for id in $presas; do
+            echo "Rodada $id presa desde antes de $limite; cancelando."
+            gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null 2>&1 \
+              || gh api -X POST "repos/$REPO/actions/runs/$id/force-cancel" >/dev/null 2>&1 \
+              || echo "Não consegui cancelar a rodada $id."
+          done
           outros=$(gh api "repos/$REPO/actions/workflows/atualizar.yml/runs?per_page=30" \
-            -q "[.workflow_runs[] | select(.id != $RUN) | select(.status != \"completed\")] | length")
+            -q "[.workflow_runs[] | select(.id != $RUN) | select(.status != \"completed\") | select(.created_at >= \"$limite\")] | length")
           if [ "$outros" -gt 0 ]; then
             echo "Já existe outra rodada em andamento ou na fila; não disparo outra."
             exit 0
