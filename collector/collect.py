@@ -364,6 +364,83 @@ def focos(d):
 
 
 # ------------------------------------------------------------------ vento (grade para a animação)
+# ------------------------------------------------------------------ Risco de Fogo previsto do INPE por município
+@source('risco de fogo INPE')
+def riscofogo(d):
+    # GeoTIFF diário do INPE (hoje e +3 dias). Baixa só o cabeçalho e os blocos do RJ; recalcula só quando o INPE publica arquivo novo.
+    from shapely.geometry import shape
+    import fogo_inpe as FI
+    old = d.get('riscofogo') or {}
+    lms = []
+    for k in range(4):
+        r = S.head(FI.RF_URL.format(k), timeout=30); r.raise_for_status(); lms.append(r.headers.get('Last-Modified', ''))
+    if old.get('lm') == lms and old.get('m'):
+        old['ts'] = NOW.strftime('%d/%m/%Y %H:%M'); return f"sem arquivo novo (INPE {old.get('gerado', '')})"
+    muns = [(f['properties']['n'], shape(f['geometry'])) for f in d['mun']['features']]
+    gen = dt.datetime.strptime(lms[0], '%a, %d %b %Y %H:%M:%S GMT') - dt.timedelta(hours=3)
+    M = {n: [] for n, _ in muns}; ok = 0
+    for k in range(4):
+        url = FI.RF_URL.format(k)
+        def fr(a, b, url=url):
+            rr = S.get(url, headers={'Range': f'bytes={a}-{b}'}, timeout=60); rr.raise_for_status()
+            if rr.status_code != 206 and a > 0: raise RuntimeError('servidor não aceitou leitura parcial')
+            return rr.content[:b - a + 1]
+        h, grid, c0, r0 = FI.read_box(fr)
+        vals = [v for row in grid for v in row if v is not None]
+        boas = sum(1 for v in vals if -0.001 <= v <= 1.001 or v == -999)
+        if not vals or boas / len(vals) < 0.98: raise RuntimeError(f'T{k}: valores fora da faixa esperada')
+        st = FI.mun_stats(h, grid, c0, r0, muns); ok += 1
+        for n, _ in muns:
+            x = st.get(n)
+            M[n].append(None if not x or x[0] is None else [round(x[0] * 100), round(x[1] * 100), round(x[2] * 100), x[3]])
+    dias = [(gen + dt.timedelta(days=k)).strftime('%d/%m') for k in range(4)]
+    # histórico do dia (T0) por município, últimos 15 dias, para os relatórios cruzarem a ocorrência com o risco do próprio dia
+    hist = dict(old.get('hist') or {}); hist[gen.strftime('%Y-%m-%d')] = {n: (v[0][0] if v and v[0] else None) for n, v in M.items()}
+    hist = {k: hist[k] for k in sorted(hist)[-15:]}
+    d['riscofogo'] = dict(hist=hist, ts=NOW.strftime('%d/%m/%Y %H:%M'), gerado=gen.strftime('%d/%m/%Y %Hh%M'), lm=lms, dias=dias,
+                          fonte='INPE, Programa Queimadas, Risco de Fogo previsto (RF.PREV.T0 a T3, grade de 0,01 grau)',
+                          campos='por dia: percentil 90 x100, mediana x100, % da área com risco alto ou crítico, pixels válidos', m=M)
+    return f"{ok} dias, INPE {gen:%d/%m %Hh%M}"
+
+@source('focos INPE 10 min (preliminar)')
+def focos10(d):
+    # Arquivos de 10 minutos do BDQueimadas (só lat, lon, satélite e hora). Entram como detecção preliminar, em camada própria,
+    # sem mexer na lista oficial de focos nem no alerta por quartel.
+    import fogo_inpe as FI
+    from shapely.geometry import shape, Point
+    from shapely.ops import unary_union
+    html = get(FI.FOCOS10_DIR, timeout=30).text
+    nomes = sorted(set(re.findall(r'focos_10min_(\d{8}_\d{4})\.csv', html)))
+    if not nomes: raise RuntimeError('lista de arquivos vazia')
+    utc = dt.datetime.utcnow(); lim = utc - dt.timedelta(hours=3)
+    sel = [n for n in nomes if dt.datetime.strptime(n, '%Y%m%d_%H%M') >= lim]
+    ult = dt.datetime.strptime(nomes[-1], '%Y%m%d_%H%M'); atraso = (utc - ult).total_seconds() / 60
+    mun = [(f['properties']['n'], shape(f['geometry'])) for f in d['mun']['features']]
+    st = unary_union([g for _, g in mun]).buffer(0.01)
+    O = json.load(open(os.path.join(STATIC, 'obm.json'))); A = [o for o in O if not o['esp']]
+    hav = lambda a, b, c, e: 6371 * 2 * math.asin(math.sqrt(math.sin(math.radians(c - a) / 2) ** 2 + math.cos(math.radians(a)) * math.cos(math.radians(c)) * math.sin(math.radians(e - b) / 2) ** 2))
+    oficiais = [(f[0], f[1]) for f in (d.get('focos') or {}).get('f', [])]
+    F = []; falhas = 0
+    for n in sel:
+        try: txt = get(FI.FOCOS10_DIR + f'focos_10min_{n}.csv', timeout=30).text
+        except Exception: falhas += 1; continue
+        for ln in txt.strip().splitlines()[1:]:
+            c = [x.strip() for x in ln.split(',')]
+            if len(c) < 4: continue
+            la, lo = num(c[0]), num(c[1])
+            if la is None or lo is None or not (-23.5 < la < -20.6 and -45.0 < lo < -40.8): continue
+            if not st.contains(Point(lo, la)): continue
+            t = dt.datetime.strptime(c[3][:16], '%Y-%m-%d %H:%M')
+            mn = next((m for m, g in mun if g.contains(Point(lo, la))), '')
+            q = min(A, key=lambda o: hav(la, lo, o['la'], o['lo'])); km = hav(la, lo, q['la'], q['lo'])
+            ja = any(abs(la - a) < 0.02 and abs(lo - b) < 0.02 for a, b in oficiais)
+            F.append([round(la, 4), round(lo, 4), (t - dt.timedelta(hours=3)).strftime('%d/%m %Hh%M'), c[2], mn, q['code'], q['desc'], round(km, 1),
+                      round((utc - t).total_seconds() / 3600, 1), 1 if ja else 0])
+    d['focos10'] = dict(ts=NOW.strftime('%d/%m/%Y %H:%M'), fonte='INPE, BDQueimadas, arquivos de 10 minutos (detecção preliminar)',
+                        arquivos=len(sel), falhas=falhas, ultimo=(ult - dt.timedelta(hours=3)).strftime('%d/%m %Hh%M'), atraso_min=round(atraso), f=F)
+    if falhas > len(sel) / 2: raise RuntimeError(f'{falhas} de {len(sel)} arquivos falharam')
+    return f'{len(F)} detecções em 3 h, {len(sel)} arquivos'
+
 @source('vento (Open-Meteo)')
 def vento(d):
     lo0, lo1, la0, la1, st = -45.0, -40.75, -20.5, -23.5, 0.25   # oeste→leste, norte→sul
@@ -841,7 +918,7 @@ def main():
     d = load_base()
     try: d['hosp'] = json.load(open(os.path.join(STATIC, 'hosp.json')))
     except Exception as e: log('hosp.json', repr(e))
-    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, vento, ondas, marinha, sirenes, niteroi, cemadenrj, abrigos): fn(d)
+    for fn in (cemaden, alertario, ana, inmet, forecast, calor, focos, focos10, riscofogo, vento, ondas, marinha, sirenes, niteroi, cemadenrj, abrigos): fn(d)
     idade_alerta_rio(d)
     try: alerts(d); STATUS['quartéis e GRD'] = 'ok'
     except Exception as e: STATUS['quartéis e GRD'] = 'falhou: ' + str(e)[:100]; log('FAIL alerts', repr(e))

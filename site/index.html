@@ -478,6 +478,7 @@ aside{min-width:0}
 .satc button.on{background:var(--ink);color:var(--panel)}.satc .st{min-width:92px;font-variant-numeric:tabular-nums}
 .wvmk{background:none;border:none}.wvmk b{display:block;font-size:10.5px;font-weight:700;color:#0b3d66;text-shadow:0 0 3px #fff,0 0 3px #fff;text-align:center;margin-top:-2px}
 /* ---- calor e fogo ---- */
+.topoattr{background:rgba(255,255,255,.85);color:#333;font-size:10px;padding:2px 6px;border-radius:3px;max-width:330px}.topoattr a{color:#1c7ed6}
 #legmode{max-width:300px}
 .fmk svg{filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.45))}
 .hlb{background:none;border:none;box-shadow:none;font-size:10px;font-weight:700;color:#5a2a00;text-shadow:0 0 3px #fff,0 0 3px #fff}
@@ -525,6 +526,7 @@ table.ht{width:100%;table-layout:fixed}table.ht td,table.ht th{padding:6px 8px;w
 <script src="vel/leaflet-velocity.min.js"></script>
 <script src="risk/risk.js"></script>
 <script src="risk/tools.js"></script>
+<script src="fogo/fogo.js"></script>
 <script>
 // No celular, o conteúdo das dicas (tooltips) vira um cartão fixo ao tocar.
 (function(){
@@ -571,7 +573,7 @@ const RDESC = {
 let mode = 'hid', selMun = null, munLayers = {}, fillOp = 0.7;
 const LY = {};      // id -> {layer, on, minZoom}
 const LDEF = [
-  ['Base', [['base','Continente, estados vizinhos e oceano',true]]],
+  ['Base', [['base','Continente, estados vizinhos e oceano',true],['topo','Relevo e curvas de nível (OpenTopoMap)',false]]],
   ['Limites', [['munl','Limites municipais',true],['munn','Nomes dos municípios',true,8.5],['rhl','Limites das regiões hidrográficas',true],['rhn','Nomes das regiões hidrográficas',false,7.4]]],
   ['Hidrografia', [['rvm','Rios principais (traçado modelado)',true],['rvc','Rios costeiros (esquemático)',true],['rvb','Afluentes sem nome',true],['rvn','Nomes dos rios',false,8]]],
   ['Quartéis CBMERJ', [['obm','Quartéis com área de atuação',true],['obmn','Nomes dos quartéis',false,9],['obma','Áreas de atuação (quartel mais próximo)',false],['obme','Unidades especializadas (CBA VIII e X)',true]]],
@@ -579,7 +581,7 @@ const LDEF = [
   ['Saúde', [['hosp','Hospitais públicos (CNES · leitos e UTI)',false],['hpri','Hospitais privados e filantrópicos (CNES)',false],['upa','Pronto atendimento e UPA 24 h',false]]],
   ['Vento e nuvens', [['sat','Nuvens por satélite, animado (GOES-19 · NASA)',false],['wind','Vento previsto animado (Open-Meteo)',false],['vq','Quartéis em alerta de vento',true]]],
   ['Mar', [['waves','Ondas previstas no litoral (Open-Meteo Marine)',false]]],
-  ['Calor e fogo', [['heat','Sensação térmica prevista (índice de calor)',false],['fire','Focos de incêndio · INPE, últimas 48 h',true],['cq','Quartéis em alerta de calor e fogo',true]]],
+  ['Calor e fogo', [['heat','Sensação térmica prevista (índice de calor)',false],['fire','Focos de incêndio · INPE, últimas 48 h',true],['cq','Quartéis em alerta de calor e fogo',true],['fire10','Focos preliminares · INPE, arquivos de 10 min (3 h)',false]]],
   ['Risco e impacto', [['imp','Área de impacto (5 km dos pluviômetros com chuva forte)',true],['fcu','Favelas e comunidades urbanas (IBGE)',false,10]]],
   ['Monitoramento', [['st','Estações de nível · rede básica ANA/SGB',true],['stse','Réguas a jusante de usinas (setor elétrico)',true],['stn','Nomes das estações',true,8.75],['plu','Chuva medida · pluviômetros CEMADEN, Alerta Rio e Niterói',true],['sir','Sirenes de alerta (CEMADEN-RJ e Niterói)',true],['rain','Chuva prevista (Open-Meteo)',false],['wg','Windguru (capital)',false]]],
 ];
@@ -629,12 +631,14 @@ function munStyle(f){
   if (mode === 'hid' || mode === 'geo') return {stroke:false, color:line, weight:0, fillColor:RISK[mode === 'hid' ? p.hid : p.geo].c, fillOpacity:fillOp};
   if (mode === 'vin') return {stroke:false, color:line, weight:0, fillColor:VC[vin(p.n).k].c, fillOpacity:fillOp};
   if (mode === 'gust') { const h = heatOf(p.n); return {stroke:false, color:line, weight:0, fillColor:h && h[4] != null ? GC[gcat(h[4])].c : '#dcd8d0', fillOpacity:fillOp}; }
+  if (mode === 'rf' && window.rfStyle) return rfStyle(p);
   if (mode === 'cal') { const h = heatOf(p.n); return {stroke:false, color:line, weight:0, fillColor:h ? HC[h[3]].c : '#dcd8d0', fillOpacity:fillOp}; }
   return {stroke:false, weight:0, fillColor:'#000', fillOpacity:0};
 }
 function munTip(p){
   const rhs = [...p.rh.t, ...p.rh.p].map(k => 'RH ' + k).join(', ');
   if (mode === 'cal' || mode === 'gust') { const x = (D.calor || {m:[]}).m.find(y => y[0] === p.n); if (x) return mode === 'gust' ? gustTip(x) : heatTip(x); }
+  if (mode === 'rf' && window.rfTip) return rfTip(p);
   return `<b>${p.n}</b><br>Risco hidrológico: <b style="color:${RISK[p.hid].c}">${RISK[p.hid].t}</b><br>Risco de deslizamento: ${RISK[p.geo].t}<br><span style="color:var(--muted)">${rhs}</span>`;
 }
 function updRhLbl(){}
@@ -670,6 +674,7 @@ function legendMode(){
     return `<h5>Sensação térmica máxima prevista · ${C.days[CDAY]}</h5><div class="cday">${C.days.map((d, k) => `<button type="button" onclick="setCday(${k})" class="${k === CDAY ? 'on' : ''}">${d}</button>`).join('')}</div>` +
       [4,3,2,1,0].map(k => `<div class="row"><span class="rq" style="background:${HC[k].c}"></span>${HC[k].t}<span style="margin-left:auto;color:var(--muted)" class="num">${cnt[k]}</span></div>`).join('') +
       '<div class="note" style="margin-top:4px">Índice de calor do NWS/NOAA, à sombra, no ponto central do município (Open-Meteo). Critério de apoio, sem faixa estadual oficial.</div>'; }
+  if (mode === 'rf' && window.rfLegend) return rfLegend();
   if (mode === 'rh') return `<h5>Regiões hidrográficas</h5><div class="two">${RHORD.map(k => `<div class="row"><span class="rq" style="background:${RHC[k]}"></span>RH ${k}</div>`).join('')}</div>`;
   return '';
 }
@@ -889,6 +894,7 @@ function init(){
 
   if (window.riskInit) riskInit();
   heatInit(); windInit(); satInit(); marInit(); abrInit(); wazeInit();
+  if (window.fogoInit) fogoInit();
   // ---- painel de camadas ----
   const lc = L.control({position:'topright'});
   lc.onAdd = () => {
@@ -896,10 +902,10 @@ function init(){
     const sw = {base:'<i class="sq" style="background:var(--outer);border:1px solid var(--state)"></i>', munl:'<i class="ln" style="border-top:1px solid #5f5a50"></i>', munn:'<b class="tx">Aa</b>',
       rhl:'<i class="ln" style="border-top:2px dashed var(--ink)"></i>', rhn:'<b class="tx">RH</b>', rvm:'<i class="ln" style="border-top:3px solid var(--river)"></i>',
       rvc:'<i class="ln" style="border-top:3px dashed var(--sch)"></i>', rvb:'<i class="ln" style="border-top:1px solid var(--riverBg)"></i>', rvn:'<b class="tx" style="color:var(--river);font-style:italic">Aa</b>',
-      st:'<i class="dt" style="background:var(--ok)"></i>', stse:'<i class="dt" style="background:var(--nocota);border-style:dashed"></i>', stn:'<b class="tx">Aa</b>', obm:'<span class="tk sw1">'+TRUCK+'</span>', obmn:'<b class="tx">Aa</b>', obma:'<i class="ln" style="border-top:1px dashed #3b2f6b"></i>', obme:'<span class="tk sw1 e">'+TRUCK+'</span>', plu:'<i class="dt" style="background:#d4a514;width:9px;height:9px;border:1.5px solid #fff;box-shadow:0 0 0 1px #8a6d0b"></i>', rain:'<i class="dt" style="background:#3d8fd1;width:12px;height:12px"></i>', wg:'<i class="sq" style="background:#3d8fd1">W</i>', hosp:'<i class="hsw">+</i>', esc:'<i class="dt" style="background:#2b8a3e;border-radius:2px;width:9px;height:9px"></i>', std:'<span style="color:#5f3dc4;font-size:14px;line-height:1">◉</span>', hpri:'<svg viewBox="0 0 16 16" width="15" height="15" style="vertical-align:-3px"><path d="M8 1 15 8 8 15 1 8z" fill="#1c7ed6" stroke="#fff" stroke-width="1.5"/><path d="M7.1 4.6h1.8v2.5h2.5v1.8H8.9v2.5H7.1V8.9H4.6V7.1h2.5z" fill="#fff"/></svg>', sat:'<i class="sq" style="background:linear-gradient(90deg,#fff,#9aa5b1,#4dabf7)"></i>', waves:'<span style="color:#1971c2;font-size:14px">≈</span>', wind:'<i class="ln" style="border-top:2px dotted #4263eb"></i>', vq:'<i class="dt" style="background:transparent;border:2.5px solid #4263eb;width:12px;height:12px"></i>', heat:'<i class="dt" style="background:#f2994a;border:1.5px solid #fff;box-shadow:0 0 0 1px #c46a1e"></i>', fire:'<span style="color:#d9480f;font-size:14px;line-height:1">▲</span>', cq:'<i class="dt" style="background:transparent;border:2.5px solid #d9480f;width:12px;height:12px"></i>', upa:'<i class="hsw u">+</i>', sir:'<i class="dt" style="background:#2b8a3e;border:1.5px solid #fff;box-shadow:0 0 0 1px #2b8a3e"></i>', imp:'<i class="dt" style="background:transparent;border:1.5px dashed #c92a2a"></i>', fcu:'<i class="sq" style="background:rgba(194,24,91,.15);border:1.5px solid #c2185b"></i>'};
+      st:'<i class="dt" style="background:var(--ok)"></i>', stse:'<i class="dt" style="background:var(--nocota);border-style:dashed"></i>', stn:'<b class="tx">Aa</b>', obm:'<span class="tk sw1">'+TRUCK+'</span>', obmn:'<b class="tx">Aa</b>', obma:'<i class="ln" style="border-top:1px dashed #3b2f6b"></i>', obme:'<span class="tk sw1 e">'+TRUCK+'</span>', plu:'<i class="dt" style="background:#d4a514;width:9px;height:9px;border:1.5px solid #fff;box-shadow:0 0 0 1px #8a6d0b"></i>', rain:'<i class="dt" style="background:#3d8fd1;width:12px;height:12px"></i>', wg:'<i class="sq" style="background:#3d8fd1">W</i>', hosp:'<i class="hsw">+</i>', esc:'<i class="dt" style="background:#2b8a3e;border-radius:2px;width:9px;height:9px"></i>', std:'<span style="color:#5f3dc4;font-size:14px;line-height:1">◉</span>', hpri:'<svg viewBox="0 0 16 16" width="15" height="15" style="vertical-align:-3px"><path d="M8 1 15 8 8 15 1 8z" fill="#1c7ed6" stroke="#fff" stroke-width="1.5"/><path d="M7.1 4.6h1.8v2.5h2.5v1.8H8.9v2.5H7.1V8.9H4.6V7.1h2.5z" fill="#fff"/></svg>', sat:'<i class="sq" style="background:linear-gradient(90deg,#fff,#9aa5b1,#4dabf7)"></i>', waves:'<span style="color:#1971c2;font-size:14px">≈</span>', wind:'<i class="ln" style="border-top:2px dotted #4263eb"></i>', vq:'<i class="dt" style="background:transparent;border:2.5px solid #4263eb;width:12px;height:12px"></i>', heat:'<i class="dt" style="background:#f2994a;border:1.5px solid #fff;box-shadow:0 0 0 1px #c46a1e"></i>', fire:'<span style="color:#d9480f;font-size:14px;line-height:1">▲</span>', cq:'<i class="dt" style="background:transparent;border:2.5px solid #d9480f;width:12px;height:12px"></i>', upa:'<i class="hsw u">+</i>', sir:'<i class="dt" style="background:#2b8a3e;border:1.5px solid #fff;box-shadow:0 0 0 1px #2b8a3e"></i>', imp:'<i class="dt" style="background:transparent;border:1.5px dashed #c92a2a"></i>', fcu:'<i class="sq" style="background:rgba(194,24,91,.15);border:1.5px solid #c2185b"></i>', topo:'<i class="sq" style="background:repeating-radial-gradient(circle at 30% 70%,#e9e4d4 0 2px,#b8a888 2px 3px)"></i>', fire10:'<span style="color:#d9480f;font-size:13px;line-height:1">△</span>'};
     d.innerHTML = `<div class="lh"><b>Camadas</b><span class="tg">▾</span></div><div class="lb">
       <div class="lg"><div class="lgh">Preenchimento dos municípios</div>
-        ${[['hid','Risco hidrológico (CEMADEN-RJ)'],['geo','Risco de deslizamento (CEMADEN-RJ)'],['vin','Chuva medida em 6 h (pluviômetros)'],['cal','Sensação térmica prevista (calor)'],['gust','Rajada máxima prevista (vento)'],['rh','Região hidrográfica'],['srid','Risco de deslizamento por setor (CEPEDEC)'],['srin','Risco de inundação por setor (CEPEDEC)'],['sriv','Risco de incêndio em vegetação por setor (CEPEDEC)'],['none','Nenhum']].map(([k,t]) => `<label><input type="radio" name="fill" value="${k}" ${k === mode ? 'checked' : ''}> ${t}</label>`).join('')}
+        ${[['hid','Risco hidrológico (CEMADEN-RJ)'],['geo','Risco de deslizamento (CEMADEN-RJ)'],['vin','Chuva medida em 6 h (pluviômetros)'],['cal','Sensação térmica prevista (calor)'],['gust','Rajada máxima prevista (vento)'],['rh','Região hidrográfica'],['srid','Risco de deslizamento por setor (CEPEDEC)'],['srin','Risco de inundação por setor (CEPEDEC)'],['sriv','Risco de incêndio em vegetação por setor (CEPEDEC)'],['rf','Risco de fogo previsto por município (INPE)'],['none','Nenhum']].map(([k,t]) => `<label><input type="radio" name="fill" value="${k}" ${k === mode ? 'checked' : ''}> ${t}</label>`).join('')}
         <div class="op">Opacidade <input type="range" min="0.15" max="1" step="0.05" value="${fillOp}"></div></div>
       ${LDEF.map(([g, items]) => `<div class="lg"><div class="lgh">${g}<a data-g="${g}">alternar</a></div>
         ${items.map(([id,t,,z]) => `<label><input type="checkbox" data-id="${id}" ${LY[id].on ? 'checked' : ''}> <span class="sw">${sw[id]||''}</span> ${t}${z ? `<span class="z" title="Aparece a partir deste nível de zoom">zoom ${z}+</span>` : ''}</label>`).join('')}${g === 'Quartéis CBMERJ' ? `<details class="qkd"><summary>O que significam as cores?</summary>${qKey()}</details>` : ''}</div>`).join('')}
@@ -1336,6 +1342,8 @@ function renderDoc(){
       <li>Chuva na capital: <a href="https://www.sistema-alerta-rio.com.br/" target="_blank">Alerta Rio</a>, Prefeitura do Rio, 33 estações (acumulados de 15 min, 1, 3, 4, 24 e 96 h), consulta de ${D.plu && D.plu.ar_ts ? D.plu.ar_ts : '—'}.</li>
       <li>Chuva medida: <a href="https://mapainterativo.cemaden.gov.br/" target="_blank">CEMADEN</a>, rede nacional de pluviômetros automáticos (acumulados de 1 a 96 h por estação, coordenadas do cadastro do mapa interativo), consulta de ${D.plu ? D.plu.ts : '—'}.</li>
       <li>Chuva prevista: <a href="https://open-meteo.com/" target="_blank">Open-Meteo</a> (modelo de melhor ajuste), consulta de ${D.forecast.ts}. Não é previsão oficial.</li>
+      <li>Risco de fogo previsto: <a href="https://terrabrasilis.dpi.inpe.br/queimadas/portal/" target="_blank">INPE, Programa Queimadas</a>, arquivos RF.PREV de hoje e dos 3 dias seguintes, grade de cerca de 1 km${D.riscofogo ? ', gerados em ' + D.riscofogo.gerado + ', consulta de ' + D.riscofogo.ts : ''}. Focos preliminares: arquivos de 10 minutos do BDQueimadas${D.focos10 ? ', consulta de ' + D.focos10.ts : ''}.</li>
+      <li>Relevo e curvas de nível: <a href="https://opentopomap.org" target="_blank">OpenTopoMap</a>, CC-BY-SA (dados OpenStreetMap e SRTM). Carregado só quando a camada é ligada.</li>
       <li>Regiões hidrográficas: <a href="https://www.inea.rj.gov.br/wp-content/uploads/2019/02/Res_CERHI-RJ_107_2013.pdf" target="_blank">Resolução CERHI-RJ 107/2013</a>.</li>
       <li>Limites municipais: IBGE. Continente e divisas: Natural Earth.</li>
     </ul>
@@ -1386,7 +1394,7 @@ function fireTip(f){
   const [la,lo,t,n,sat,mu,dsc,rf,frp,qc,qn,km,age] = f;
   return `<b>Foco de incêndio · ${mu || 'RJ'}</b><br>Última detecção: <b>${t}</b> (há ${age < 1 ? 'menos de 1 h' : f1(age) + ' h'}) · ${n} detecç${n > 1 ? 'ões' : 'ão'}` +
     `<br>Satélites: ${sat}${dsc != null ? `<br>Dias sem chuva: ${f1(dsc)}` : ''}${rf != null ? ` · risco de fogo INPE: ${rf.toLocaleString('pt-BR',{maximumFractionDigits:2})}` : ''}${frp ? ` · potência ${f1(frp)} MW` : ''}` +
-    `<br>Quartel mais próximo: <b>${qn}</b> (${km.toLocaleString('pt-BR',{maximumFractionDigits:1})} km em linha reta)` +
+    `<br>Quartel mais próximo: <b>${qn}</b> (${km.toLocaleString('pt-BR',{maximumFractionDigits:1})} km em linha reta)` + (window.fireExtra ? fireExtra(f) : '') +
     `<span class="sub">Foco de calor detectado por satélite: pode ser queimada controlada ou estar defasado. Confirme no local antes de empenhar recursos.</span>`;
 }
 function heatInit(){
